@@ -16355,6 +16355,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 【最近更新 · 2026-11-28 · 姓名与警徽流定义】
 玩家姓名如果本身含有“小狼、狼人、女巫、守卫、村民”等身份词，AI 看到的名单会加注“姓名，不是身份”，狼队名单也会明确说她是否真的在私有狼队里；不能因为 12 号名字叫“小狼”就把她认成狼或队友。警徽流统一解释为“接下来准备验的人的名单”：警徽流开 A、B、C，就是宣称接下来按顺序验 A、B、C，不是三个人里挑一个，也不是说三个人已经验完。警长指定正序或逆序后，AI 必须核对上一轮验人目标在顺序中的位置，判断这条潜台词是否影响自己的站边；可以明确不采用，但不能无视。
 
+【最近更新 · 2026-11-28 · 死亡身份与枪源】
+狼人杀会单独列出每位死者的公开身份状态：主持人明确翻牌才写“已翻牌”，否则统一写“未翻牌，公开身份未知”。被放逐、夜死、被枪带走或多人复读，都不能自动升级成已知狼人或好人；AI 身份盘与主持人事实冲突时，以主持人状态为准。枪击也按本板身份构成判断：预女猎白、狼美人骑士、守墓人石像鬼、梦魇守卫及 8/9 人标准板只有好人猎人能产生真正的猎枪；白狼王、狼王、机械狼通灵师等板子存在其他枪源或出局带人来源，不能只凭有人被带走确认枪主是好人猎人。该改动只增加事实提示，不自动重说或改写 AI 发言。
+
 【最近更新 · 2026-11-23 · AI 小狼自爆】
 普通小狼 AI 会把自己的警上竞选发言或白天普通发言、自爆判断放在同一次请求里完成：先看只给狼队看的夜间频道、当前被怀疑和票向压力、以及白狼王、狼美人等关键队友是否更需要保住，再决定这次是自爆还是继续正常发言。不会再单独请求一次“要不要自爆”，界面也不会出现额外的思考状态。只有确实能立刻打乱好人节奏、避免自己或关键队友被票出、执行队长明确安排等具体收益时才自爆；局势顺手、自己还能把话聊回来时不会为了“换节奏”白送一狼。自爆后立即翻牌出局，并沿用现有规则直接结束白天进入黑夜。机械狼、假面、石像鬼、觉醒狼美人等不能套用普通小狼自爆。
 普通骑士 AI 也把“这段发言后要不要决斗、决斗谁”并入同一次公开发言请求，发言公开后才结算决斗；不会再在发言后单独显示“某位玩家正在考虑是否发动技能”。白狼王 AI 同样在竞选或普通发言请求里同时决定是否自爆及带走谁，未自爆就正常说完，不再在发言前后单独发起显眼的自爆判断。玩家从狼队操作里点“让某号自爆”后也不再二次确认：普通狼直接自爆；白狼王只需选择是否带人，选完立即结算。
@@ -33985,6 +33988,12 @@ function wwFactsFor(p){
     '\n· 出局只代表离场；除非主持人明确翻牌，身份不公开。');
   var nameNotice=wwNameIdentityNotice(w,p);
   if(nameNotice)L.push(nameNotice);
+  var deathStatus=wwDeadIdentityStatusText(w);
+  if(deathStatus)L.push(deathStatus);
+  var gunRule=wwBoardGunRuleText(w);
+  if(gunRule)L.push(gunRule);
+  var falseFlip=wwUnflippedFalseFlipText(w);
+  if(falseFlip)L.push(falseFlip);
   var rev=w.players.filter(function(x){return x.alive&&x.role==='idiot'&&x.revealed});
   if(rev.length)L.push('· '+rev.map(function(x){return wwTag(x)}).join('、')+' 已翻白痴牌：未被放逐，能发言，但不能投票或再被票。');
   if(p&&p.role==='medium'){
@@ -36583,6 +36592,87 @@ function wwPublicConfirmedFlip(w,p){
   }
   return null;
 }
+function wwPublicDeathHow(p){
+  var r=String(p&&p.killedBy||'');
+  if(r==='vote')return '白天被投票放逐';
+  if(r==='shot')return '白天出局并被技能带走';
+  if(r==='boom')return '白天自爆后出局';
+  if(r==='wolfking')return '白天被狼王技能带走';
+  if(r==='charmday')return '白天跟随狼美人出局';
+  if(r==='awbsubday')return '白天作为觉醒狼美人替身出局';
+  if(r==='awduel')return '白天被觉醒骑士决斗出局';
+  if(r==='flip')return '白天掀桌认输后被处刑';
+  return '出局';
+}
+function wwDeadIdentityStatusText(w){
+  if(!w||!(w.players||[]).length)return '';
+  var dead=(w.players||[]).filter(function(p){return p&&!p.alive});
+  if(!dead.length)return '';
+  var L=['【出局身份状态（主持人事实优先）】'];
+  dead.forEach(function(p){
+    var flip=wwPublicConfirmedFlip(w,p);
+    L.push('· '+wwTag(p)+'：'+wwPublicDeathHow(p)+'；'+
+      (flip?('主持人已明确翻牌为【'+flip.label+'】。'):'未翻牌，公开身份未知。'));
+  });
+  L.push('· 被放逐、夜死、被枪带走或出局带人，都不等于自动翻牌。'+
+    '可以写“我判断X偏狼/偏好人”，但不能把未翻牌者写成“已翻牌狼、已确认好人、已知神职”。'+
+    'AI身份盘、摘要或别人多次复读与这张卡冲突时，一律以主持人事实为准。');
+  return L.join('\n');
+}
+function wwBoardGunRuleText(w){
+  if(!w)return '';
+  var b=wwBoard(w.count,w),sources=[];
+  if(b.hunter)sources.push('好人猎人');
+  if(b.wolfking)sources.push('白狼王自爆带人');
+  if(b.wolfkingdeath)sources.push('狼王出局带人');
+  if(b.mechanicwolf)sources.push('学过猎人的机械狼');
+  var text='【本板枪击/带人来源（按板子身份构成）】';
+  if(!sources.length){
+    return text+'本板没有猎人，也没有允许复制猎枪的狼；狼美人跟随死亡、觉醒狼美人替身等不是猎枪。'+
+      '若出现“枪”的说法，必须先核清技能来源，不能据此确认好人猎人。';
+  }
+  text+='本板可能产生枪击或出局带人的来源：'+sources.join('、')+'。';
+  if(b.wolfbeauty)text+='狼美人的跟随死亡不是猎枪。';
+  if(b.awakenedwolfbeauty)text+='觉醒狼美人的替身替代死亡不是猎枪。';
+  if(sources.length===1&&sources[0]==='好人猎人'){
+    text+='本板没有狼方枪手，也没有机械猎人；在实际发生猎枪开枪结算、排除其他技能后，枪主就是好人猎人。'+
+      '口头自称猎人而没有实际枪击，仍只是声明。';
+  }else{
+    text+='因为存在多个可能来源，单凭“有人出局带走了某人”不能确认枪主是好人猎人。'+
+      '必须结合本板具体技能、公开行动和死亡结算判断。';
+  }
+  return text;
+}
+function wwUnflippedFalseFlipText(w){
+  if(!w||!(w.players||[]).length)return '';
+  var dead=(w.players||[]).filter(function(p){return p&&!p.alive&&!wwPublicConfirmedFlip(w,p)});
+  if(!dead.length)return '';
+  var rows=wwPublicEventRows(w),hits=[],seen={};
+  dead.forEach(function(p){
+    var seq=Number(p.seq)||0;
+    if(!seq)return;
+    var reA=new RegExp('(?:^|[^0-9])'+seq+'\\s*号[^。！？!?；;\\n]{0,36}(?:(?:翻狼|翻牌狼|已翻狼|翻牌出局|已翻牌)|(?:翻牌|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家))');
+    var reB=new RegExp('(?:翻牌|翻狼|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,24}'+seq+'\\s*号[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家)');
+    rows.forEach(function(r){
+      if(!r||!r.p)return;
+      String(r.text||'').split(/[。！？!?；;\n]+/).forEach(function(c){
+        c=String(c||'').trim();
+        if(!c||/(?:如果|若|要是|假如|万一|可能|也许|没有翻|未翻|没翻)/.test(c))return;
+        if(!reA.test(c)&&!reB.test(c))return;
+        var key=p.uid+'|'+r.uid+'|'+String(r.ref||'');
+        if(seen[key])return;seen[key]=1;
+        hits.push({target:p,said:r.p,ref:r.ref||('第'+(r.day||'?')+'天')});
+      });
+    });
+  });
+  if(!hits.length)return '';
+  return '【未翻牌公开纠错（不是身份推断）】\n'+
+    hits.slice(-8).map(function(x){
+      return '· '+wwTag(x.said)+'在 '+(x.ref||'公开发言')+'把未翻牌的 '+wwTag(x.target)+'写成已翻牌、确认身份或已知阵营；这是错误事实。';
+    }).join('\n')+
+    '\n· 这些说法不能因为多人复读就变成事实。后续只能按“'+hits.map(function(x){return wwTag(x.target)}).filter(function(x,i,a){return a.indexOf(x)===i}).join('、')+
+    '未翻牌，身份未知”处理；可以保留个人判断，但不能写成主持人翻牌。';
+}
 function wwPublicClaimClosedByFlip(w,p,role){
   var flip=wwPublicConfirmedFlip(w,p);
   return !!(flip&&flip.key&&String(flip.key)!==String(role));
@@ -36727,16 +36817,25 @@ function wwPublicRoleCollisionText(w){
     gunHolders.push({p:p,target:Number(m[2])});
   });
   if(gunHolders.length){
+    var gunBoard=wwBoard(w.count,w),gunSources=[];
+    if(gunBoard.hunter)gunSources.push('好人猎人');
+    if(gunBoard.wolfking)gunSources.push('白狼王自爆带人');
+    if(gunBoard.wolfkingdeath)gunSources.push('狼王出局带人');
+    if(gunBoard.mechanicwolf)gunSources.push('学过猎人的机械狼');
+    var hunterOnly=gunSources.length===1&&gunSources[0]==='好人猎人';
     var hunterRows=data.hunter?Object.keys(data.hunter).map(function(k){return data.hunter[k]}):[];
     hunterRows.filter(function(x){return x.p&&x.p.alive}).forEach(function(x){
       gunHolders.forEach(function(g){
         if(x.p.uid===g.p.uid)return;
         var key='gun|'+x.p.uid+'|'+g.p.uid;
         if(seen[key])return;seen[key]=1;
-        out.push('· '+wwTag(x.p)+'自称猎人；公开记录里 '+wwTag(g.p)+'出局前带走了 '+g.target+
-          '号，说明 '+wwTag(g.p)+'当时持有猎枪，是死者中的猎人候选。因此不能把 '+wwTag(x.p)+
-          '当成真正的单边猎人，至少要同时保留“'+wwTag(g.p)+'真猎人、'+wwTag(x.p)+
-          '假猎人”和“'+wwTag(g.p)+'是学猎人的机械狼、'+wwTag(x.p)+'真猎人”两条线。');
+        out.push('· '+wwTag(x.p)+'自称猎人；公开记录里 '+wwTag(g.p)+'出局前带走了 '+g.target+' 号。'+
+          (hunterOnly
+            ?('本板枪源只有好人猎人，所以 '+wwTag(g.p)+'可以列入猎人候选；不能把 '+wwTag(x.p)+'当成真正的单边猎人。')
+            :(gunSources.length
+              ?('本板可能带人的来源有 '+gunSources.join('、')+'，不能仅凭这次带人把 '+wwTag(g.p)+
+                '定为猎人候选，也不能据此确认 '+wwTag(x.p)+'是假猎人。')
+              :('本板没有合法猎枪或带人枪源；这次带人记录本身需要按异常结算复核，不能据此确定任何猎人身份。'))));
       });
     });
   }
