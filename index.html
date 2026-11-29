@@ -16311,10 +16311,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-   最后更新：2026-11-28 */
+   最后更新：2026-11-29 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-11-29 · 票型权重与改票性质】
+狼人杀会把每天最后一次放逐投票按实际票权计算，区分“关键票、较关键票、孤立非关键票”。关键票会直接改变结果或制造平票；较关键票没有最终改变结果，但离平票很近，或者目标此前已有人公开说要票、实际也有人跟投；孤立非关键票则是大票差下没人提前要票、也没人跟投的单张票。AI 评价改票或承诺不符时会先看这张票对票局和目标票团有没有实际价值，孤立非关键票不能单独压过完整逻辑和可信身份。警长1.5票按当天投票记录计算；引用历史投票必须核对票型事实卡，不能用摘要记忆替代。
 
 【最近更新 · 2026-11-24 · 旧狼人杀战绩精简】
 设置 → 数据与备份新增“清理旧狼人杀战绩思考”。点击后会先提示保留最近多少局完整战绩，并显示预计清理局数、清理前后大小和预计节省空间。默认保留最近 5 局，未结束对局始终不清理；可以勾选是否连收藏局也一起精简。旧局会删除 AI 发言思考、夜间行动思考、投票详细思考、身份盘、内部场记和提示词体检结果，但保留公开发言、票型、行动、狼队交流、身份、胜负、MVP、裁判复盘、备注和标记。
@@ -34428,7 +34431,9 @@ function wwDeadGodClaimWorldlineText(w){
   });
   if(!out.length)return '';
   return '【神职存活/死亡双线】\n'+out.slice(-2).join('\n')+
-    '\n· “无人对跳”不等于单边真神。若死者中可能已有该神，狼刀神后原地起跳穿衣服也能形成无对跳。必须看起跳者有没有可核验的硬证据：真实守人挡住、救毒时间线、枪、决斗结果或其他可外部验证的信息。没有硬证据时，只能保留“活神”和“死者才是真神、活人是假神”两条世界线。';
+    '\n· “无人对跳”不等于单边真神。若死者中可能已有该神，狼刀神后原地起跳穿衣服也能形成无对跳。必须看起跳者有没有可核验的硬证据：真实守人挡住、救毒时间线、枪、决斗结果或其他可外部验证的信息。'+
+    '未翻牌死者的身份虽然未知，但她生前的神职声明仍要按原话、死亡人数、药线、刀口、守人和技能时序检查，不能自动当成与活人同等可信的对跳。'+
+    '如果死者声明本身与公开夜况正面冲突，仍保留“未翻牌所以不能彻底排除”，但可信度应明显降低，活人这条神职线的可信度相对提高；没有硬证据时也不能因此把活人直接写成已翻牌真神。';
 }
 function wwSeerClaimContrastText(w,p){
   if(!w)return '';
@@ -36003,6 +36008,130 @@ function wwVoteFactRows(w){
   });
   return out;
 }
+/* 按当天真正公布的票权解析放逐票。历史局里的警长可能已经死亡或换人，
+   所以不能拿当前 sheriffUid 倒推旧票，只认当天投票记录里的“票权 1.5”。 */
+function wwVotePowerRows(w){
+  var day=1,batch=0,out=[],seen={};
+  ((w&&w.log)||[]).forEach(function(e,idx){
+    if(!e)return;
+    var text=String(e.text||'');
+    if(e.k==='sys'){
+      var dm=text.match(/^第\s*(\d+)\s*天/);
+      if(dm)day=Number(dm[1])||day;
+      return;
+    }
+    if(e.k!=='vote')return;
+    var kind=/^警长票[：:]/.test(text)?'police':(/^投票[：:]/.test(text)?'exile':'');
+    if(!kind)return;
+    batch++;
+    var pm=text.match(/👮\s*(\d{1,2})\s*号\s*票权\s*1\.5/);
+    var sheriffSeq=pm?Number(pm[1]):0;
+    text.split(/\n+/).forEach(function(line){
+      var m=line.match(/^(.+?)\s*→\s*(\d{1,2})\s*号/);
+      if(!m)return;
+      var target=Number(m[2]),re=/(\d{1,2})\s*号/g,mm;
+      while((mm=re.exec(m[1]))){
+        var voter=Number(mm[1]);
+        if(!voter||!target)continue;
+        var key=batch+'|'+voter+'|'+target;
+        if(seen[key])continue;
+        seen[key]=1;
+        out.push({day:day,kind:kind,voter:voter,target:target,
+          power:voter===sheriffSeq?1.5:1,batch:batch,voteIdx:idx});
+      }
+    });
+  });
+  return out;
+}
+/* 真人不一定说“我票X号”，也会说“站8票4”“归9”“投给12”。
+   这里只扩宽公开票向的识别，仍排除“不要票/不投/别归”等否定句。 */
+function wwPublicVoteIntentTargets(txt){
+  var out=wwOwnVoteIntentTargets(txt),seen={};
+  out.forEach(function(n){seen[n]=1});
+  String(txt||'').split(/[。！？!?；;，,\n]+/).forEach(function(c){
+    if(/(?:别|不要|不|不会)[^，,]{0,5}(?:票|投|归)/.test(c))return;
+    var re=/(?:票|投(?:给)?|归(?:票)?)\s*(\d{1,2})(?:\s*号)?/g,m;
+    while((m=re.exec(c))){
+      var n=Number(m[1]);
+      if(n&&!seen[n]){seen[n]=1;out.push(n)}
+    }
+  });
+  return out;
+}
+function wwVoteWeightText(w){
+  var all=wwVotePowerRows(w).filter(function(x){return x.kind==='exile'});
+  if(!all.length)return '';
+  var days=[];
+  all.forEach(function(x){if(days.indexOf(x.day)<0)days.push(x.day)});
+  days=days.sort(function(a,b){return a-b}).slice(-3);
+  var events=wwPublicEventRows(w),lines=[];
+  function scoreText(v){return String(Math.round((Number(v)||0)*10)/10)}
+  days.forEach(function(day){
+    var dayRows=all.filter(function(x){return x.day===day});
+    if(!dayRows.length)return;
+    var batch=dayRows[dayRows.length-1].batch;
+    var rows=dayRows.filter(function(x){return x.batch===batch});
+    if(!rows.length)return;
+    var totals={},voters={},order=[];
+    rows.forEach(function(x){
+      if(totals[x.target]==null){totals[x.target]=0;voters[x.target]=[];order.push(x.target)}
+      totals[x.target]+=Number(x.power)||1;
+      if(voters[x.target].indexOf(x.voter)<0)voters[x.target].push(x.voter);
+    });
+    var ranked=order.map(function(target){return {target:target,score:totals[target],count:voters[target].length}})
+      .sort(function(a,b){return b.score-a.score||a.target-b.target});
+    var top=ranked[0],second=ranked[1]||null;
+    lines.push('· D'+day+'：'+ranked.map(function(x){
+      return x.target+'号='+scoreText(x.score)+'票（'+x.count+'人）';
+    }).join('；')+'。'+(second?('最高领先'+scoreText(top.score-second.score)+'票。'):'只有这一个票口。'));
+    if(second&&Math.abs(top.score-second.score)<.001){
+      lines.push('  - 这一轮是平票/PK票型；单张票是否关键要按重投结果另算。');
+      return;
+    }
+    var notes=[];
+    rows.forEach(function(x){
+      var voter=wwPlayerByUidTarget(w,x.voter);
+      var sameDayOwn=events.filter(function(r){
+        return r&&r.day===day&&Number(r.idx)<x.voteIdx&&voter&&r.uid===voter.uid;
+      });
+      var ownIntents=[];
+      sameDayOwn.forEach(function(r){
+        wwPublicVoteIntentTargets(r.text).forEach(function(n){
+          if(n!==x.target&&ownIntents.indexOf(n)<0)ownIntents.push(n);
+        });
+      });
+      var priorSeqs=[];
+      events.forEach(function(r){
+        if(!r||r.day!==day||Number(r.idx)>=x.voteIdx||Number(r.p&&r.p.seq)===x.voter)return;
+        if(wwPublicVoteIntentTargets(r.text).indexOf(x.target)>=0&&priorSeqs.indexOf(Number(r.p.seq))<0)
+          priorSeqs.push(Number(r.p.seq));
+      });
+      var otherVoters=voters[x.target].filter(function(n){return n!==x.voter});
+      var changed=ownIntents.length>0;
+      var reachTop=Math.max(0,top.score-(totals[x.target]||0));
+      var label='';
+      if(x.target===top.target){
+        if(!changed)return;
+        label=(second&&(top.score-second.score)<=2*x.power+.001)?'关键票':'支持多数票';
+      }else if(reachTop<=1||priorSeqs.length||otherVoters.length){
+        label='较关键票';
+      }else{
+        label='孤立非关键票';
+      }
+      var detail=[];
+      if(changed)detail.push('本人赛前公开票向'+ownIntents.join('、')+'号，实际改投'+x.target+'号');
+      detail.push(x.target+'号此前'+(priorSeqs.length?('有'+priorSeqs.join('、')+'号公开提过票/归'):'没有其他人公开提过票/归'));
+      if(otherVoters.length)detail.push('最终另有'+otherVoters.join('、')+'号跟投');
+      if(x.target!==top.target)detail.push('距最高票'+scoreText(reachTop)+'票');
+      notes.push('  - '+x.voter+'号→'+x.target+'号：'+detail.join('；')+'；归类：'+label+'。');
+    });
+    if(notes.length)lines.push.apply(lines,notes.slice(0,6));
+  });
+  if(!lines.length)return '';
+  return '【票型权重与改票性质（程序按当天最终放逐票计算）】\n'+lines.join('\n')+
+    '\n· 分类只评价这张票对票局和目标票团的潜在作用，不是身份结论。'+
+    '关键票和较关键票要结合本人事前公开票向、解释及最终帮到哪一边；孤立非关键票只能算弱线索，不能单独作为主票证据。';
+}
 function wwVoteFactText(w){
   var rows=wwVoteFactRows(w),days=[];
   rows.forEach(function(x){if(days.indexOf(x.day)<0)days.push(x.day)});
@@ -36023,11 +36152,14 @@ function wwVoteFactText(w){
         tg.map(function(t){return by[t].sort(function(a,b){return a-b}).join('、')+'号 → '+t+'号'}).join('；'));
     });
   });
+  var weightText=wwVoteWeightText(w);
   return '【票型事实卡（程序核对）】\n'+lines.join('\n')+
     '\n· 只有这里明确列出的“谁→谁”才是已核实票型。发言里说想投谁、准备投谁，不等于真实票型。'+
+    '\n· 引用历史投票时先逐日核对这张卡。这里没有明确对应的D几票型时，只能写“我没核到”，不能拿摘要、旧身份盘或印象替代，也不能把听过的票口说成实际投票。'+
     '\n· 警长票是支持谁当选，放逐票是要求谁出局。“警长票支持X当选、放逐票投X出局”不自动构成矛盾；玩家听完当天发言后改变放逐意向是正常变化。'+
     '如果本人有公开发言机会却没有解释为什么从支持其当选变为票其出局，可以保留为一条具体的待回应可疑点，也可以据此提出怀疑；但不能把它写成已经核实的方向相反或铁狼证据。'+
-    '\n· 警长票集中只说明谁当选，不能反推当选者的验人线更真。若多张警长票依据的是同一条重复发言、发言顺序或未经核实的说法，这些票不是多份独立证据；“很多人都投她”本身也不能证明狼队都在冲票。';
+    '\n· 警长票集中只说明谁当选，不能反推当选者的验人线更真。若多张警长票依据的是同一条重复发言、发言顺序或未经核实的说法，这些票不是多份独立证据；“很多人都投她”本身也不能证明狼队都在冲票。'+
+    (weightText?'\n'+weightText:'');
 }
 function wwExileRows(w){
   return ((w&&w.rec)||[]).map(function(x){
@@ -40619,7 +40751,8 @@ function wwSysFor(p,task){
       : '像群聊说话，不写旁白动作，不用 markdown。')+
     (wwIsWolf(p)?'狼人阵营可以说谎和悍跳。':''));
   if(wwBoard(w.count,w).medium)L.push('【本板验人位是通灵师】这一局没有预言家；所有“验人、报身份、对跳”的公开说法只能用通灵师身份，不要声称自己是预言家。通灵师查验的是存活玩家的具体表面身份。第一次警上发言或尚无更具体对手查验时，可以报确切身份，也可以只报“好人身份/神职金水/民及民以上金水”；第一次模糊不能直接判假。对手已经报出更具体身份后，本人第二次仍有发言机会却不报确切身份，是强烈不做好的行为；目标是平民时直接确认没有风险，目标是神时报确切身份还能揭穿对方。目标死亡后，继续用“保护活神”拒绝公开的收益更低。但真通灵师验到另一个“通灵师”时，本板只可能是一只学过通灵师技能的机械狼，必须直接报机械通灵师/机械狼/查杀。');
-  L.push('【判断优先级】主持人事实、可信查验 > 未解决硬矛盾 > 票型或明确承诺冲突 > 动机 > 语气。'+
+  L.push('【判断优先级】主持人事实、可信查验 > 未解决硬矛盾 > 已分级的票型或明确承诺冲突（关键票、较关键票） > 动机 > 语气。'+
+    '孤立非关键票只算弱线索，必须排在完整发言逻辑、听感和可信身份判断之后，不能用它单独推翻整张票案。'+
     '夜死、被票、被保或被踩都只是线索，不能因此认铁狼铁好；夜死也可能是狼自刀，女巫毒死不等于狼。'+
     '发言长短、语气、施压、反问、预判和口癖不是身份证据。公开预判狼队可能恐谁、刀谁只是视角；猜中也不能反推她是狼或梦魇。'+
     '只有本轮所有存活玩家都发言完、且同职业公开声明只有一份时，才可以称“单边神职”；仍在发言过程中或已有多人同职业声明，只能写“目前暂未对跳”。单边验人位报查杀时优先处理查杀目标，不把“单边神职先不投”反过来保护被查杀者。');
@@ -42406,7 +42539,11 @@ async function wwVoteAI(p,pool){
     '同时看公开阵营对照：两边谁在带队、谁在跟随、谁在互相接话、谁在切割。票8或票7都可以，但必须说明你比较过另一边团队；不能因为已经站了一边就无视另一边有更像好人的公开带队者。'+
     '公开神职的票向和“不跟就舞死/带走”这类威胁只能作为风险判断，不能包装成身份证据。若你因风险改票，明确写成“我仍怀疑原目标，但这一轮为了避免技能损失投另一边”。'+
     '如果两边目前差不多，可以低置信投你更怀疑的一边，但不能编造顺序、语气、默认警徽分支或“发言完整度”来假装有优势。'+
-    '\n【是否改票】改票本身不是狼点，也不能证明是好人。若你最终投的人和你最近一次公开票向不同，先比较原目标与现目标对当前局面的解释力，再说明这轮哪个新发言、出局、翻牌或票型变化让你的原判断不再最合理；对方只是重复原话、补充未来计划或多人跟票，不算新的判断依据。没有这种变化时，保留原来的判断。评价别人改票时，也要先看她的解释和改票方向最终帮助了哪一边，不能用“改票”三个字直接定罪。';
+    '\n【是否改票】改票本身不是狼点，也不能证明是好人。若你最终投的人和你最近一次公开票向不同，先比较原目标与现目标对当前局面的解释力，再说明这轮哪个新发言、出局、翻牌或票型变化让你的原判断不再最合理；对方只是重复原话、补充未来计划或多人跟票，不算新的判断依据。没有这种变化时，保留原来的判断。评价别人改票时，也要先看她的解释和改票方向最终帮助了哪一边，不能用“改票”三个字直接定罪。'+
+    '\n【票型权重】看到“承诺和票向不一致”时，先读票型权重卡，分清关键票、较关键票和孤立非关键票：'+
+    '①关键票会直接改变出局结果或制造平票；②较关键票没有最终改变结果，但离平票很近，或目标此前已有人公开说要票、实际也有人跟投，可能是在补票或形成票团；'+
+    '③孤立非关键票是大票差下没人提前要票、也没人跟投的单张票。较关键票可以成为重要疑点，但必须结合本人解释和改票方向；'+
+    '孤立非关键票只能追问一次，解释有对象和理由后不能继续当主票理由，更不能压过可信强身份和完整发言逻辑。';
   var resultNeutrality=wwCheckResultNeutralityText(w);
   if(resultNeutrality)goodHint+='\n'+resultNeutrality;
   var fairness=wwStanceFairnessText(w,p);
