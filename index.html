@@ -35202,7 +35202,11 @@ function wwBeeLogText(p,w){
   if(!p||p.role!=='beehunter')return '';
   var lossKnown=wwBeeLossKnown(w);
   var rows=(w&&w.beeLog||[]).map(function(x){
-    return '第 '+x.day+' 夜：'+(x.result==='wolves'?'蜂刺目标已出局，身份需自行判断':(x.result==='mixed'?'一狼一好，未触发':(x.result==='good'?(lossKnown?'两名好人，蜂之狂猎已失去技能':'结果尚未确认'):'未发动')));
+    var targets=(x.uids||[]).map(wwPlayerByUid).filter(Boolean).map(wwTag).join('、')||'目标记录缺失';
+    if(x.result==='wolves')return '第 '+x.day+' 夜：蜂刺 '+targets+'；目标后来出局，身份需自行判断';
+    if(x.result==='mixed')return '第 '+x.day+' 夜：蜂刺 '+targets+'；没有产生可见结果';
+    if(x.result==='good')return '第 '+x.day+' 夜：蜂刺 '+targets+'；'+(lossKnown?'两名好人，技能已永久失效':'结果尚未确认');
+    return '第 '+x.day+' 夜：没有发动蜂刺';
   });
   return '【蜂之狂猎私有记录】当前状态：'+(lossKnown?'技能已经永久失效':'技能仍可用')+
     (rows.length?'\n'+rows.join('\n'):'\n还没有发动过蜂刺。');
@@ -45212,7 +45216,7 @@ async function wwNight(){
       try{wwBgmKillSfx()}catch(e){}
       w.rec.push({d:w.day,t:'猩红狼王接刀，爪击 '+wwTag(skTarget),tk:skThink});
       if(scarlet0.isUser)w.log.push({k:'me',text:wwTxt('🔪 今晚你带着爪击来到了 '+wwName(skTarget)+' 的房间……','🩸 你今晚爪击的是 '+wwTag(skTarget))});
-      wwFx(skTarget.uid,'claw',2600);
+      if(scarlet0.isUser||wwGodOn())wwFx(skTarget.uid,'claw',2600);
     }else{
       w.rec.push({d:w.day,t:'猩红狼王接管狼刀后选择空刀',tk:skThink});
       if(scarlet0.isUser&&wwFaceOn())w.log.push({k:'me',text:'🌑 今晚空刀。'});
@@ -45239,7 +45243,7 @@ async function wwNight(){
       try{wwBgmKillSfx()}catch(e){}
       w.rec.push({d:w.day,t:'假面接刀，刀了 '+wwTag(mkTarget),tk:mkThink});
       if(maskWolf0.isUser)w.log.push({k:'me',text:wwTxt('🔪 今晚你带着刀来到了 '+wwName(mkTarget)+' 的房间……','🎭 你今晚刀的是 '+wwTag(mkTarget))});
-      wwFx(mkTarget.uid,'claw',2600);
+      if(maskWolf0.isUser||wwGodOn())wwFx(mkTarget.uid,'claw',2600);
     }else{
       w.rec.push({d:w.day,t:'假面接刀后选择空刀',tk:mkThink});
       if(maskWolf0.isUser&&wwFaceOn())w.log.push({k:'me',text:'🌑 今晚空刀。'});
@@ -45296,7 +45300,7 @@ async function wwNight(){
       try{wwBgmKillSfx()}catch(e){}
       w.rec.push({d:w.day,t:'石像鬼接刀，刀了 '+wwTag(gk),tk:gthink});
       if(gy0.isUser)w.log.push({k:'me',text:wwTxt('🔪 今晚你带着刀来到了 '+wwName(gk)+' 的房间……','🗿 你今晚刀的是 '+wwTag(gk))});
-      wwFx(gk.uid,'claw',2600);
+      if(gy0.isUser||wwGodOn())wwFx(gk.uid,'claw',2600);
     }else{
       w.rec.push({d:w.day,t:'石像鬼今晚【空刀】',tk:gthink});
       if(gy0.isUser&&wwFaceOn())w.log.push({k:'me',text:'🌑 今晚空刀。'});
@@ -45394,7 +45398,7 @@ async function wwNight(){
       try{wwBgmKillSfx()}catch(e){}
       w.rec.push({d:w.day,t:'机械狼接刀，刀了 '+mechKills.map(wwTag).join('、'),tk:(WW_LAST&&WW_LAST.reason)||''});
       if(mech0.isUser)w.log.push({k:'me',text:wwTxt('🔪 今晚你接管了狼刀，来到 '+mechKills.map(function(x){return wwName(x)}).join('、')+' 的房间……','🔪 你接管狼刀，今晚刀的是 '+mechKills.map(wwTag).join('、'))});
-      mechKills.forEach(function(x){wwFx(x.uid,'claw',2600)});
+      if(mech0.isUser||wwGodOn())mechKills.forEach(function(x){wwFx(x.uid,'claw',2600)});
     }else{
       w.rec.push({d:w.day,t:'机械狼接管狼刀后选择空刀'});
       if(mech0.isUser&&wwFaceOn())w.log.push({k:'me',text:'🌑 今晚空刀。'});
@@ -45670,10 +45674,6 @@ function wwScarletBeeDawnLog(w,includeDeaths){
   if(n.scarletKingOut)
     w.log.push({k:'sys',text:'🩸 猩红狼王 '+wwTag(n.scarletKingOut)+' 出局，触发猩红之子连锁：'+
       ((n.scarletChain||[]).length?n.scarletChain.map(wwTag).join('、'):'没有额外目标')});
-  var bee=wwAlive().filter(function(p){return p&&p.role==='beehunter'})[0]||
-    (w.players||[]).filter(function(p){return p&&p.role==='beehunter'})[0];
-  if(bee&&bee.isUser&&n.beeResult==='mixed')
-    w.log.push({k:'me',text:'🐝 本次蜂刺是一狼一好，没有触发效果；你的技能仍在。'});
 }
 function wwResolveScarletBee(w,deaths){
   if(!w||w.board!=='scarletbee')return;
