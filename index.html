@@ -16316,6 +16316,12 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-01 · 提示词体积与精确去重】
+狼人杀“本局设置”新增“提示词体积”，可查看最近一次 AI 请求的系统规则、当前局面、本轮任务字符数，本局累计请求次数和近似 token，以及完全重复行去重节省的字符。该统计只是字符估算，不等同于接口最终计费 token。内部提示词只自动删除完全相同的长行，不改写、不摘要不同的规则或观点；历史上下文和公开发言温度已恢复原值。
+
+【最近更新 · 2026-12-01 · 争议记录与省流】
+狼人杀 AI 发言和投票前的“争议记录”会按具体议题列出首提者、复述者、原话和是否已有回应，重点识别发言先后决定预言家真假、验对手顺验位等于照抄、要求预言家判断未验目标、把自刀说成绝不可能等错误前提。支持者团队质量、是否独立给事实、是否复读或冲锋接话，是判断预言家真假的有效比较项，硬信息不足时尤其正常；多人复述仍只算一份材料，但低质量团队结构本身可以作为反向线索。每名 AI 还要先写内部“本轮新增”：没有新增事实时只能简短回应，最多引用一条旧观点，不能换词长篇复读。历史上下文长度和公开发言温度保持原值；提示词节省改为体积测量和完全重复行去重，详见下一版说明。
+
 【最近更新 · 2026-12-01 · 猩红蜂舞时机与 AI 跟票纠错】
 猩红蜂舞的猩红狼王现在可以给自己附着“猩红之子”。新印记在天亮公开前不会触发预言家、女巫、守卫或蜂之狂猎的神职技能，但从下一夜起生效；如果猩红狼王当夜出局，本夜刚附着、还没公开的人也会按“已附着”跟着一起出局。带印记不证明阵营，狼王可以附着自己，也不认识普通狼。蜂之狂猎可以跨夜重复选择上一夜的人，只要本夜两名不同且不选自己；选中两名好人后，当夜不会立刻知道失能，要到下一夜才收到私有提示。蜂刺选中两狼时，公屏只公布死亡名单，不公布蜂刺命中、死因或死者身份，AI 必须自己推断。主持人提示“猩红之子”时只显示当夜新附着是谁，不再重复当前全部印记；血滴移到头像外框右上角。AI 发言和投票前新增“前提核对卡”：多人复读同一理由只算一份证据，先回到最早原话判断前提；“验对跳金水是废验”“警下查杀没风险”“点评前置位就是视野完整”“首置位没点评要扣分”“带猩红印记就是好人”都不能机械成立，也不会在发言后自动删改内容。
 
@@ -16742,7 +16748,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=190;  /* 190：猩红蜂舞时机与 AI 跟票纠错 */
+const GUIDE_VER=192;  /* 192：提示词体积与精确去重 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -37565,6 +37571,17 @@ function wwTakeIdentityBoard(p,raw){
   }
   return {text:t,board:board};
 }
+function wwTakeRoundNovelty(p,raw){
+  var t=String(raw||'');
+  var start=wwGameMarkFind(t,['本轮新增']);
+  if(!start)return {text:t,novelty:''};
+  var end=wwGameMarkFind(t,['身份盘','草稿纸','公开发言','发言'],start.end);
+  var stop=end?end.index:t.length;
+  var novelty=String(t.slice(start.end,stop)||'').trim().slice(0,500);
+  t=(t.slice(0,start.index)+t.slice(stop)).trim();
+  if(p)p.roundNovelty=novelty;
+  return {text:t,novelty:novelty};
+}
 /* 给公开发言配上“第几天、谁说的、当天第几条”，质问记录和原文搜索都靠它定位。 */
 function wwPublicEventRows(w){
   var day=1,counts={},rows=[],byUid={};
@@ -38086,14 +38103,14 @@ function wwSplitDraft(txt){
 }
 function wwPublicStructureLeak(txt){
   var s=String(txt||'');
-  return /【(?:标题|身份盘|草稿纸|公开发言|发言)】|身份盘(?:（[^）\n]{0,24}）)?\s*[:：]|草稿纸(?:（[^）\n]{0,24}）)?\s*[:：]|(?:^|\n)\s*(?:标题|公开发言|发言)\s*[:：]|(?:^|\n)\s*\d{1,2}\s*号\s*[:：][^\n]*[｜|]/.test(s);
+  return /【(?:标题|本轮新增|身份盘|草稿纸|公开发言|发言)】|(?:本轮新增|身份盘)(?:（[^）\n]{0,24}）)?\s*[:：]|草稿纸(?:（[^）\n]{0,24}）)?\s*[:：]|(?:^|\n)\s*(?:标题|公开发言|发言)\s*[:：]|(?:^|\n)\s*\d{1,2}\s*号\s*[:：][^\n]*[｜|]/.test(s);
 }
 function wwStructureSpeechOnly(txt){
   var t=String(txt||'').replace(/\r/g,'').trim();
   if(!t)return '';
   var sm=wwGameMarkFind(t,['公开发言','发言']);
   if(sm)return t.slice(sm.end).replace(/^[:：\s]+/,'').trim();
-  if(wwGameMarkFind(t,['标题','身份盘','草稿纸']))return '';
+  if(wwGameMarkFind(t,['标题','本轮新增','身份盘','草稿纸']))return '';
   return wwPublicStructureLeak(t)?'':t;
 }
 /* 去掉发言开头多出来的冒号/空格/逗号（模型有时写「【发言】：...」） */
@@ -39401,7 +39418,7 @@ function wwCampaignViewCompareRule(){
     '若她逐位都说了“偏好、一般、不好”，只算完成基础职责，保持中性，不能叫“视野完整”，也不能当作额外加分。'+
     '只有结合具体原话并说明怎样影响验人、站边或票向，才算有质量的视野，而且只能算一份弱支持证据。首置位或当天首位没有前置位，不扣分。';
 }
-function wwEchoPremiseAuditText(w,p,forVote){
+function wwDisputeRecordText(w,p,forVote){
   if(!w)return '';
   var rows=wwPublicEventRows(w).filter(function(r){return r&&Number(r.day)>=Math.max(1,Number(w.day)-1)}).slice(-80);
   var defs=[
@@ -39419,7 +39436,20 @@ function wwEchoPremiseAuditText(w,p,forVote){
       note:'印记不是阵营证明。猩红狼王可以附着自己，也不认识普通狼，所以带印记的人可能是好人、普通狼或猩红狼王。'},
     {name:'后置位更完整所以更真',re:/(?:后置位|后手|后发言)[^。！？!?；;\n]{0,30}(?:更完整|完整|更真|更像真)|(?:发言完整|说得完整|更完整)[^。！？!?；;\n]{0,26}(?:更像真|更可信|真预)/,
       refuteRe:/(?:完整|顺序|后置位|后手)[^。！？!?；;\n]{0,36}(?:不能替代|不代表|不成立|中性)/,
-      note:'发言顺序、字数和完整度不能替代可核验事实；后置位听到了更多发言，天然更容易显得完整。'}
+      note:'发言顺序、字数和完整度不能替代可核验事实；后置位听到了更多发言，天然更容易显得完整。'},
+    {name:'首置位或后手决定预言家真假',re:/(?:首置位|后手|后置位|先起跳|后起跳|先开口|后开口)[^。！？!?；;\n]{0,34}(?:更真|更可信|更像真|更像狼|悍跳|身份|风险|凭什么)/,
+      refuteRe:/(?:顺序|首置位|后手|后置位)[^。！？!?；;\n]{0,38}(?:随机|无关|不是证据|不能证明|没有增减|不成立)/,
+      note:'警上和白天开头顺序都是随机或警长决定；先后本身不能给预言家真假加减分。'},
+    {name:'验对手顺验位等于照抄',re:/(?:验|查验|验位|警徽流)[^。！？!?；;\n]{0,42}(?:跟着|照抄|抄|重合|没有独立视野|同一个位置|同一验位)/,
+      refuteRe:/(?:同验|同一个位置|同一验位|验对手|查那条线)[^。！？!?；;\n]{0,42}(?:不等于|不代表|可以|正常|反查|核对|成立)/,
+      note:'验对手顺验里的位置可以是在核对对方第一条线和实际票向；同验一个位置不等于照抄，也不等于没有独立视野。'},
+    {name:'预言家必须判断未验目标',re:/(?:真预|预言家|验人位)[^。！？!?；;\n]{0,46}(?:必须|应该|凭什么不|为什么不|要给)[^。！？!?；;\n]{0,24}(?:查杀|目标|被查杀者)[^。！？!?；;\n]{0,20}(?:结论|好人|狼)|(?:不推也不保|不推不保)[^。！？!?；;\n]{0,34}(?:给结论|判断|是狼|好人)/,
+      note:'预言家只能掌握自己验过的底牌；对对手查杀但自己未验的人不清楚其阵营，是正常的私有信息边界。'},
+    {name:'自刀绝对不可能',re:/(?:狼|狼队)[^。！？!?；;\n]{0,28}(?:不可能|不会|绝不|没必要|天底下没有)[^。！？!?；;\n]{0,20}(?:自刀|刀自己|刀队友)|(?:自刀)[^。！？!?；;\n]{0,28}(?:不可能|不会|不信|没可能)/,
+      refuteRe:/(?:自刀|狼队)[^。！？!?；;\n]{0,38}(?:不是不可能|低概率|是战术|特殊收益)/,
+      note:'自刀是高成本、低概率战术，不是绝不可能；可以作为弱概率，不能当硬事实。'},
+    {name:'团队质量',re:/(?:支持者|站边的人|站\d{1,2}号的人|团队|跟票者)[^。！？!?；;\n]{0,44}(?:复读|伪逻辑|跟风|冲锋|质量|结构|接话|独立)|(?:复读|伪逻辑)[^。！？!?；;\n]{0,34}(?:站边|支持|票|团队)/,
+      note:'支持者是否独立给事实、是否复读、是否冲锋接话，是判断预言家真假的有效团队结构线索，硬信息不足时尤其应比较；但复读人数本身不能算成多份独立证据。'}
   ];
   var found=[];
   defs.forEach(function(d){
@@ -39435,37 +39465,33 @@ function wwEchoPremiseAuditText(w,p,forVote){
         else claims.push(x);
       });
     });
-    if(!claims.length&&!rebuts.length)return;
-    var speakers={};claims.forEach(function(x){speakers[x.p.uid]=1});
-    if(Object.keys(speakers).length<2&&!rebuts.length)return;
+    if(!claims.length)return;
     found.push({d:d,claims:claims,rebuts:rebuts});
   });
-  var L=['【跟票前先核前提（程序按公开原话整理）】',
-    '· 回到最早原话分清事实、推测和听感。多人复述同一条只算一份证据；复读不会让错误前提成立，被拆过的理由也不能换一个人重说后复活。',
-    '· “验对跳者的金水＝废验”不成立：验人者不知道目标身份，验到狼反而能拆对跳线。',
-    '· “警下、没上警或没发言＝查杀零风险”不成立：目标仍可能是强神。',
-    '· 点评前置位是基础职责，不是加分项；首置位没有前置位是正常情况，不扣分。点名不等于视野完整。',
-    '· 抿相、直觉、不想复读旧话后提出新狼坑都是正常打法，不能只凭表达方式说搅水。'];
-  if(w.board==='scarletbee'){
-    L.splice(5,0,'· 猩红印记不是阵营证明：狼王可以附着自己，也可能附着普通狼或好人。');
-    L.splice(5,0,'· 猩红蜂舞里普通狼也不知道猩红狼王是谁，不能把警下目标当成没有身份风险。');
-  }
+  found.sort(function(a,b){
+    var sa=a.claims.length+a.rebuts.length*2,sb=b.claims.length+b.rebuts.length*2;
+    return sb-sa;
+  });
+  var L=['【争议记录】',
+    '· 同一条理由多人复述仍是一份材料；先看首提、原话、复述者和是否已被拆。',
+    '· 支持者团队质量、独立性和是否复读/冲锋/接话，是判断预言家真假的有效比较项；硬信息不足时尤其正常。人数只说明规模，不增加证据份数。'];
   if(found.length){
-    L.push('· 本轮或上一轮被多人重复的相关理由：');
-    found.slice(0,3).forEach(function(x){
+    found.slice(0,4).forEach(function(x){
       var speakers={},names=[];
       x.claims.forEach(function(q){if(!speakers[q.p.uid]){speakers[q.p.uid]=1;names.push(wwTag(q.p))}});
       var first=x.claims[0];
-      if(first)L.push('  - '+x.d.name+'：'+wwTag(first.p)+'在'+first.ref+'说「'+first.text+'」；'+(names.length>1?('另有 '+names.slice(1).join('、')+' 提到同类理由，仍只算同一份。'):'先判断这条前提是否成立。')+' '+x.d.note);
+      if(first)L.push('· '+x.d.name+'：'+wwTag(first.p)+'首提「'+first.text+'」'+(names.length>1?('；复述/同类 '+names.slice(1).join('、')+'。'):'。')+' '+x.d.note);
       if(x.rebuts.length){
         var r=x.rebuts[x.rebuts.length-1];
-        L.push('    已有公开反驳：'+wwTag(r.p)+'在'+r.ref+'说「'+r.text+'」。不能把被反驳后的同类理由继续当新证据。');
+        L.push('  已回应：'+wwTag(r.p)+'「'+r.text+'」。被拆后不能换人重说复活。');
       }
     });
+  }else{
+    L.push('· 当前未识别到跨人重复的核心争议；仍要先核原话和前提。');
   }
   L.push(forVote
-    ?'投票时，如果主票理由依赖上述前提，必须先说明前提成立、已被推翻，或明确降为听感；不能因为复读的人多就继续跟票。'
-    :'如果你只想复述上一位观点，先说明你接受还是反驳，并补一条新事实；没有新内容就简短表态，不要为了跟队再写一遍。');
+    ?'投票主理由若依赖上述争议，须说明它是硬事实、团队结构还是听感；无效前提不能当硬证据。'
+    :'若只想复述上一位，直接说“我认同/不认同”并补一条新事实；没有新内容就简短表态。');
   return L.join('\n');
 }
 /* 发言任务：先写身份盘和草稿纸，再写公开发言；好人与狼人都走同样的输出结构。 */
@@ -39474,7 +39500,7 @@ function wwSpeakTask(p,base){
      不再强求「每轮必须新点 / 结尾要有全盘 / 先说结论 / 三条式」——
      那些硬模板会让六个 AI 说话像一个模子刻出来的，没了真人感。 */
   var face=wwFaceOn();   /* 【新·面杀】面杀围着桌子坐：允许用括号写语气、动作、神态 */
-  var echoAudit=wwEchoPremiseAuditText(V.ww,p,false);
+  var disputeRecord=wwDisputeRecordText(V.ww,p,false);
   var goldTalkRule='\n【最高优先级 · 金水话题】'+
     '如果有人被发金水，禁止追问被发金水的人是否自证好人、是否接受这张金水、是否同意发金者的身份。'+
     '所有人都会说自己是好人，所以这种自称和发金水的人是不是真的没有任何关系，不能成为任何证据。'+
@@ -39501,7 +39527,13 @@ function wwSpeakTask(p,base){
     '【警徽流改验】真验人位可以根据新信息改验，但改离上次公开警徽流时，必须明确说“原计划验A，我改验B，因为……”，并同步给出新的接徽分支。不能悄悄验到外置位后再突然套一套新计划。其他玩家只能按最后一次完整公开的计划理解；没有解释的改验只降低信息清晰度，不自动判狼。\n'+
     '【人数先列座】判断村民、神职或狼坑是否超数时，先列出具体座位再数，不能凭印象说“超过坑位”。';
   var fairness=wwStanceFairnessText(V.ww,p);
-  var plain=goldTalkRule+publicReasoningRule+(echoAudit?('\n'+echoAudit):'')+wwBountySeerRuleText()+wwRiskStrengthRuleText()+base+(wwHushOn()
+  var seerContest=false;
+  try{
+    seerContest=((wwSeerCommitmentLedger(V.ww).claims||[]).filter(function(c){
+      return c&&c.p&&c.p.alive&&!c.retractedDay;
+    }).length>1);
+  }catch(e){}
+  var plain=goldTalkRule+publicReasoningRule+(disputeRecord?('\n'+disputeRecord):'')+wwBountySeerRuleText()+wwRiskStrengthRuleText()+base+(wwHushOn()
     ? '\n【说话要求】始终按本角色的语气、句长和情绪说话，口癖少量自然，不要写成同一种分析员。公开发言控制在 2~4 句、约 120~260 个汉字。没信息就直说，别硬编狼坑。'
     : '\n【说话要求】始终按本角色的语气、句长和情绪说话，口癖少量自然，不要写成同一种分析员。用你的人设和口气，长短随角色。说怀疑/信任谁、理由、投谁；没信息就直说，别硬编狼坑。')+
     '\n【本轮硬检查】发言前先核对动态事实卡里的当前天数、截至当前出局的人、当前存活/可投名单和当前未退水身份线。不得把已出局者写成今天归票目标，也不得把上一轮已经完成的票口说成这一轮还要投；引用旧轮次时必须明确写“昨天/第N天/当时”。当前只有一条未退水验人线时，不得说场上现在是“几位/多人对跳”，只能把退水者写成历史起跳。引用别人的观点时必须先核对座位号和发言天数，不能把A号说过的话安到B号头上。引用公开查验时直接沿用“公开查验原话事实卡”的精确等级：原话是“村民、猎人、女巫”等具体职业，就不能概括成“好人身份、模糊、宽口、没报具体”；不同夜晚的结果也不能合并成“首夜多条”。'+
@@ -39518,7 +39550,7 @@ function wwSpeakTask(p,base){
     (fairness?'\n'+fairness:'');
   plain+='\n【验人身份口径】只要你准备公开报昨夜验人和结果，第一句必须明确说“我是预言家”或“我是通灵师”，不能只报结果让场上猜。报 X 金水就按已知好人处理，不能在同一段里又说“X 要是狼”或“我只倾向于 X 是好”；报 X 查杀就不能再给 X“可能是好人代跳”的退路。被查杀者后跳守卫、女巫、猎人等神职，只能按狼穿神职衣服处理；可以核对她的时间线和行动，但不能说“她跳神就先听完再定”或暂缓查杀票。好人代跳要明确说明这是试探，退水时作废假验。';
   plain+=wwSpeechOpportunityText(V.ww,p,false)+wwPublicRoleClaimAuditText(V.ww)+
-    wwCampaignViewSpeechRule(p)+wwCampaignViewCompareRule()+
+    wwCampaignViewSpeechRule(p)+(seerContest?wwCampaignViewCompareRule():'')+
     wwMinorityWorldlineSpeechHint()+wwGoodLeadDefenseHint(p)+
     wwDayPlayStyleNeutralityText(p,V.ww,false)+
     (wwVoteFactText(V.ww)?'\n'+wwVoteFactText(V.ww):'');
@@ -39564,9 +39596,10 @@ function wwSpeakTask(p,base){
   var deceptionAsk=wwDeceptionSettlementText(V.ww)
     ?'若某人已经公开结算过骗狼操作，身份盘要把她结算前的假身份、假站边和故意认狼写成“诱饵台词”，不能把这些话当成最终身份声明或前后矛盾硬证据；仍要单列她的目标反应和后续实际行动。'
     :'';
+  var noveltyAsk='再写【本轮新增】：一句只给自己看的说明，写本轮新增的原话、票型、查验、技能结果或承诺冲突；没有就写“无新增”。公开发言若写“无新增”，控制在 2~4 句，最多引用一条旧观点，不能换词复读。';
   if(wwIsWolf(p))return plain+
     '\n如需核对旧原文，第一行只写“【查原文】座位号 第几天 关键词”；程序会给出原文后让你重答，每轮最多一次。'+
-    '\n【输出】'+titleAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
+    '\n【输出】'+titleAsk+noveltyAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
       ?'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜机械狼风险｜高/中/低｜一条证据”。'
       :'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜高/中/低｜一条证据”。')+
     '阵营和具体职业分开写，没证据写未知；旧行无变化就只写“无变化”。'+multiSeerAsk+mechUniqueAsk+deceptionAsk+
@@ -39575,7 +39608,7 @@ function wwSpeakTask(p,base){
     '再写【发言】：说给大家听，不能泄露草稿纸。';
   return plain+
     '\n如需核对旧原文，第一行只写“【查原文】座位号 第几天 关键词”；程序会给出原文后让你重答，每轮最多一次。'+
-    '\n【输出】'+titleAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
+    '\n【输出】'+titleAsk+noveltyAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
       ?'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜机械狼风险｜高/中/低｜一条证据”。'
       :'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜高/中/低｜一条证据”。')+
     '阵营和具体职业分开写，没证据写未知；旧行无变化就只写“无变化”。'+multiSeerAsk+mechUniqueAsk+deceptionAsk+
@@ -39733,6 +39766,7 @@ async function wwGuardSpeechCompleteness(p,sys,out,actionAllow){
       if(act.boom)return '';
       fixed=act.text;
       fixed=wwTakeTitle(p,fixed);
+      fixed=wwTakeRoundNovelty(p,fixed).text;
       fixed=wwTakeIdentityBoard(p,fixed).text;
       var sp=wwSplitDraft(fixed);fixed=wwStripLead(sp.say||fixed);
       if(sp.draft)p.scratch=sp.draft;
@@ -39782,6 +39816,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
     raw=act.text;
   }
   raw=wwTakeTitle(p,raw);
+  raw=wwTakeRoundNovelty(p,raw).text;
   var ib=wwTakeIdentityBoard(p,raw);
   raw=ib.text;
   var sp=wwSplitDraft(raw);
@@ -39791,6 +39826,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
     act=wwTakeSpeechActionMarkers(p,raw,actionAllow);
     if(act.boom)return '';
     raw=wwTakeTitle(p,act.text);
+    raw=wwTakeRoundNovelty(p,raw).text;
     ib=wwTakeIdentityBoard(p,raw);
     raw=ib.text;
     sp=wwSplitDraft(raw);
@@ -40762,6 +40798,19 @@ function wwGuardHistoryText(p,w){
 var WW_DYNMAP={};
 var WW_DYNMETA={};
 var WW_LAST_CTX_MISSING=false;
+var WW_PROMPT_METRICS=[];
+var WW_PROMPT_DEDUPE_LAST={system:0,dynamic:0};
+function wwDedupePromptLines(txt){
+  var src=String(txt||''),lines=src.split('\n'),seen={},out=[],removed=0;
+  lines.forEach(function(line){
+    var key=String(line||'').replace(/\s+/g,' ').trim();
+    if(key.length>=32&&seen[key]){removed+=line.length+1;return}
+    if(key)seen[key]=1;
+    out.push(line);
+  });
+  var text=out.join('\n');
+  return {text:text,removed:Math.max(0,src.length-text.length),before:src.length,after:text.length};
+}
 function wwSysFor(p,task){
   var w=V.ww,L=[],r=p.role,dyn=[];
   if(w&&w._resumeRecovery){
@@ -40978,10 +41027,13 @@ function wwSysFor(p,task){
     '但也别当成「女巫救了她」或者「守卫守住了」：是你放过她的。别人要是说「昨晚狼没刀人」，那是真事，不用跟着否认到底。');
   if(wwTipsOn(p))L.push(wwTipsBlock());
   if(task)dyn.push(task);
-  var sysTxt=L.join('\n\n'),dynTxt=dyn.filter(function(x){return x}).join('\n\n');
+  var sysPack=wwDedupePromptLines(L.join('\n\n'));
+  var dynPack=wwDedupePromptLines(dyn.filter(function(x){return x}).join('\n\n'));
+  var sysTxt=sysPack.text,dynTxt=dynPack.text;
+  WW_PROMPT_DEDUPE_LAST={system:sysPack.removed,dynamic:dynPack.removed};
   try{
     WW_DYNMAP[sysTxt]=dynTxt;
-    WW_DYNMETA[sysTxt]={p:p,task:task};
+    WW_DYNMETA[sysTxt]={p:p,task:task,dedupe:{system:sysPack.removed,dynamic:dynPack.removed}};
     var ks=Object.keys(WW_DYNMAP);
     if(ks.length>6){
       for(var i=0;i<ks.length-4;i++){
@@ -41027,7 +41079,28 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   WW_LAST_CTX_MISSING=!!(opt.speech&&!dyn);
   if(WW_LAST_CTX_MISSING)return '';
   var usr2=dyn?('【当前局面（每轮更新）】下面是主持人给你的最新情况，不是谁说的话：\n'+dyn+'\n\n'+usr):usr;
-  var msgs=[{role:'system',content:(sys&&wwHushOn())?(sys+'\n\n'+WW_HUSH):sys},{role:'user',content:usr2}];
+  var systemContent=(sys&&wwHushOn())?(sys+'\n\n'+WW_HUSH):sys;
+  var promptChars=String(systemContent||'').length+String(usr2||'').length;
+  var metric={
+    at:Date.now(),player:opt.player&&wwTag(opt.player)||'',speech:!!opt.speech,
+    systemChars:String(systemContent||'').length,dynamicChars:String(dyn||'').length,
+    requestChars:String(usr||'').length,totalChars:promptChars,
+    approxTokens:Math.ceil(promptChars/1.6),
+    dedupeSystemChars:Number(meta&&meta.dedupe&&meta.dedupe.system||WW_PROMPT_DEDUPE_LAST.system)||0,
+    dedupeDynamicChars:Number(meta&&meta.dedupe&&meta.dedupe.dynamic||WW_PROMPT_DEDUPE_LAST.dynamic)||0
+  };
+  WW_PROMPT_METRICS.push(metric);
+  if(WW_PROMPT_METRICS.length>30)WW_PROMPT_METRICS=WW_PROMPT_METRICS.slice(-30);
+  try{
+    if(V.ww){
+      V.ww.lastPromptMetric=metric;
+      V.ww.promptCallCount=(Number(V.ww.promptCallCount)||0)+1;
+      V.ww.promptCharsTotal=(Number(V.ww.promptCharsTotal)||0)+promptChars;
+      V.ww.promptRoughTokensTotal=(Number(V.ww.promptRoughTokensTotal)||0)+metric.approxTokens;
+      V.ww.promptDedupeCharsTotal=(Number(V.ww.promptDedupeCharsTotal)||0)+metric.dedupeSystemChars+metric.dedupeDynamicChars;
+    }
+  }catch(e){}
+  var msgs=[{role:'system',content:systemContent},{role:'user',content:usr2}];
   var rushed=false;   /* 【新】她按过「打断→重新想」之后，给这个角色加一句「别想太久、快点直接说」 */
   /* 最多重来 20 次 —— 只有「被她打断」才会重来，不会自己空转 */
   for(var attempt=0;attempt<20;attempt++){
@@ -42717,7 +42790,7 @@ async function wwVoteAI(p,pool){
   var goodCounter=wwConfirmedGoodCounterclaimData(w);
   var deadWolfWords=wwDeadWolfLastWordsText(w);
   var voteTurn=wwSpeechOpportunityText(w,p,true);
-  var premiseAudit=wwEchoPremiseAuditText(w,p,true);
+  var disputeRecord=wwDisputeRecordText(w,p,true);
   var jobHint=job?('你的分工是'+WW_WOLF_JOB_NAME[job]+'：'+WW_WOLF_JOB_VOTE[job]+'这只是默认建议，不压过真人玩家的明确指挥或本夜狼队讨论；不要无脑帮队友冲票。'):'';
   var bindHint=wwWolfBindVoteText(p);
   var own=wwLastOwnSpeech(p);
@@ -42830,7 +42903,7 @@ async function wwVoteAI(p,pool){
   var sys=wwSysFor(p,'现在投票。请从这些活着的玩家中选一个你最怀疑的人（不能投自己）：'+pool.map(wwName).join('、')+
     (voteTurn?'\n'+voteTurn:'')+((wwIsWolf(p)&&claimAudit)?'\n'+claimAudit:'')+
     (wwIsWolf(p)?((jobHint?'\n'+jobHint:'')+(bindHint?'\n'+bindHint:'')+wolfSingleHint+ownHint):(goodHint+ownHint))+
-    (premiseAudit?'\n'+premiseAudit:'')+
+    (disputeRecord?'\n'+disputeRecord:'')+
     (userClaimHint?'\n'+userClaimHint:'')+(styleHint?'\n'+styleHint:'')+
     (voteFactHint?'\n'+voteFactHint:'')+wwRiskStrengthRuleText()+
     '\n【输出格式】只写三行：\n投票：编号或名字（例如「3号」）。\n世界线：一句话比较“投她是狼”和“她是好人、别人更像狼”哪边更合理。\n判断：'+
@@ -47182,7 +47255,7 @@ function wwPoliceFinalRefreshText(w,pool){
 async function wwPoliceVote(p,pool){
   /* 展示顺序也打乱：否则模型会把列表第一位（往往是最先发言者）当成天然重点。 */
   var votingPool=pool.slice();wwShuffle(votingPool);
-  var task=wwPoliceFinalRefreshText(V.ww,pool)+'\n'+wwEchoPremiseAuditText(V.ww,p,true)+wwRiskStrengthRuleText()+
+  var task=wwPoliceFinalRefreshText(V.ww,pool)+'\n'+wwDisputeRecordText(V.ww,p,true)+wwRiskStrengthRuleText()+
     '\n现在是警长票。投给谁＝支持谁当选警长，不是放逐、不是反对谁。请从仍在竞选的人里，选一个你比较信得过、愿意让她拿警徽的人：'+votingPool.map(wwName).join('、')+
     '\n别因为讨厌某个人就把票投给她；投出去的票表示你支持她当警长。'+
     '\n【普通上警表态中性】非预言家好人上警说“我是好人、没信息、先听、之后退水”是正常竞选方式；“过早说退水”本身不是狼点。不能只因为话说得顺、提前讲了退水就压票。'+
@@ -51132,6 +51205,12 @@ function wwInfoHTML(){
       '<div class="ww-help-label">规则</div><div class="ww-help-list">'+
         rules.map(function(x){return '<div>'+wwSystemHTML(x)+'</div>'}).join('')+
       '</div>'+
+      (w.lastPromptMetric?('<details class="gx-log"><summary>提示词体积</summary><div class="gx-vs">'+
+        '最近一次：约 '+Math.ceil(w.lastPromptMetric.totalChars/1.6)+' tokens · 共 '+w.lastPromptMetric.totalChars+' 字符<br>'+
+        '系统 '+w.lastPromptMetric.systemChars+' · 局面 '+w.lastPromptMetric.dynamicChars+' · 本轮任务 '+w.lastPromptMetric.requestChars+'<br>'+
+        '本局累计：'+(Number(w.promptCallCount)||0)+' 次请求 · 约 '+(Number(w.promptRoughTokensTotal)||0)+' tokens<br>'+
+        '完全重复行已省：'+(Number(w.promptDedupeCharsTotal)||0)+' 字符'+
+        '</div></details>'):'')+
       '<div class="ww-help-actions"><button class="ghost" type="button" onclick="GAME.wwInfo(0)">关闭</button>'+
         (w.over?'':'<button class="ghost" type="button" style="color:var(--warn)" onclick="GAME.wwInfo(0);GAME.wwStop()">结束本局</button>')+
       '</div>'+
