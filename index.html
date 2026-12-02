@@ -16316,6 +16316,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-02 · 被查杀者视角与卡片级省流】
+两条验人线时，好人被其中一方查杀后，从自己的底牌就能确定查杀者是假预，并把另一条线视为真预；不需要先验另一边，旁观者也不能因此踩她。三名及以上同时对跳时，仍需分辨其余多条线。“争议记录”会识别“没验另一边凭什么站边”并把“她不站对面还能站谁”记为公开反驳。省流模式新增卡片级体积统计、公共规则前缀复用和按需加载的双预规则；通用证据底线压缩为关键结论，完整详细版仍在“照旧”设置中。角色人设不压缩。
+
 【最近更新 · 2026-12-01 · 提示词体积与精确去重】
 狼人杀“本局设置”新增“提示词体积”，可查看最近一次 AI 请求的系统规则、当前局面、本轮任务字符数，本局累计请求次数和近似 token，以及完全重复行去重节省的字符。该统计只是字符估算，不等同于接口最终计费 token。内部提示词只自动删除完全相同的长行，不改写、不摘要不同的规则或观点；历史上下文和公开发言温度已恢复原值。
 
@@ -16748,7 +16751,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=192;  /* 192：提示词体积与精确去重 */
+const GUIDE_VER=193;  /* 193：被查杀者视角与卡片级省流 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -38794,6 +38797,13 @@ function wwPublicReasoningBaselineText(w){
     '· 上警只是表达愿意听发言或竞选，不要求每个上警者都跳通灵师/预言家。普通好人可以只上警听发言后退水。',
     '· 对跳验人时，一条未证实的世界线不能因为“刚好能解释对方为什么知道某身份”就被当成对方查验为假。目标本人先报出并确认某个具体身份时，这首先支持最先给出可验证结果的那条线；后来者说“我验到前者其实是另一种身份”，仍只是后来者的声明，必须比较世界线成本和独立证据。'
   ];
+  if(wwHushOn())L=['【证据底线】',
+    '· 主持人公告和自己私有结果才算事实；别人的身份、药况、验人、守人和刀口链都只是声明。多人复述同一条仍是一份证据。',
+    '· 查杀始终保留三条线：真验人+目标狼、假验+目标狼、假验+目标好人。目标表水差不能单独排除第三条。',
+    '· 金水和查杀本身不能单独证明验人者真假；未验目标的阵营未知。被查杀者知道自己是好人时，可直接排除报查杀者，但旁观者不能替她认定哪条线一定真。',
+    '· 银水只证明曾被狼刀，不证明阵营；夜死、被票或被毒都不自动翻牌。',
+    '· 发言顺序、上警与否、措辞完整度不是身份证据。请用原话、票型、时间线、技能结果和支持者团队质量判断。',
+    '· 验到目标死亡不提高也不降低验人者真假；对跳仍在时，后续查验优先外置位。'];
   var a=wwSeerCommitmentLedger(w),claims=(a.claims||[]).filter(function(c){return c&&c.p});
   var active=claims.filter(function(c){return !c.retractedDay});
   var retired=claims.filter(function(c){return !!c.retractedDay});
@@ -39418,6 +39428,14 @@ function wwCampaignViewCompareRule(){
     '若她逐位都说了“偏好、一般、不好”，只算完成基础职责，保持中性，不能叫“视野完整”，也不能当作额外加分。'+
     '只有结合具体原话并说明怎样影响验人、站边或票向，才算有质量的视野，而且只能算一份弱支持证据。首置位或当天首位没有前置位，不扣分。';
 }
+function wwActiveSeerClaims(w){
+  if(!w)return [];
+  var key=wwBoard(w.count,w).medium?'medium':'seer';
+  return (wwSeerCommitmentLedger(w).claims||[]).filter(function(c){
+    return c&&c.p&&c.p.alive&&!c.retractedDay&&!wwPublicClaimClosedByFlip(w,c.p,key);
+  });
+}
+function wwActiveSeerClaimCount(w){return wwActiveSeerClaims(w).length}
 function wwDisputeRecordText(w,p,forVote){
   if(!w)return '';
   var rows=wwPublicEventRows(w).filter(function(r){return r&&Number(r.day)>=Math.max(1,Number(w.day)-1)}).slice(-80);
@@ -39445,6 +39463,9 @@ function wwDisputeRecordText(w,p,forVote){
       note:'验对手顺验里的位置可以是在核对对方第一条线和实际票向；同验一个位置不等于照抄，也不等于没有独立视野。'},
     {name:'预言家必须判断未验目标',re:/(?:真预|预言家|验人位)[^。！？!?；;\n]{0,46}(?:必须|应该|凭什么不|为什么不|要给)[^。！？!?；;\n]{0,24}(?:查杀|目标|被查杀者)[^。！？!?；;\n]{0,20}(?:结论|好人|狼)|(?:不推也不保|不推不保)[^。！？!?；;\n]{0,34}(?:给结论|判断|是狼|好人)/,
       note:'预言家只能掌握自己验过的底牌；对对手查杀但自己未验的人不清楚其阵营，是正常的私有信息边界。'},
+    {name:'被查杀后没验另一边不能站边',re:/(?:被查杀|接到?查杀)[^。！？!?；;\n]{0,70}(?:没验|未验)[^。！？!?；;\n]{0,30}(?:凭什么|怎么|不能|怎么就|直接)[^。！？!?；;\n]{0,30}(?:站|押|支持|认|肯定|确定|认定)|(?:没验过?|未验过?)[^。！？!?；;\n]{0,32}(?:凭什么|不能|怎么就)[^。！？!?；;\n]{0,22}(?:站|押|支持|认|肯定|确定|认定)/,
+      refuteRe:/(?:被查杀|接到?查杀)[^。！？!?；;\n]{0,52}(?:知道自己|底牌|我是村民|我是好人)[^。！？!?；;\n]{0,36}(?:假|假预|只能|站)|不站[^。！？!?；;\n]{0,12}\d{1,2}\s*号[^。！？!?；;\n]{0,24}还能站谁/,
+      note:'好人接到假查杀后，能从自己的底牌直接排除报查杀者，并转向另一条可执行预线；不需要先验另一名对跳者，旁观者也不能因此踩她。'},
     {name:'自刀绝对不可能',re:/(?:狼|狼队)[^。！？!?；;\n]{0,28}(?:不可能|不会|绝不|没必要|天底下没有)[^。！？!?；;\n]{0,20}(?:自刀|刀自己|刀队友)|(?:自刀)[^。！？!?；;\n]{0,28}(?:不可能|不会|不信|没可能)/,
       refuteRe:/(?:自刀|狼队)[^。！？!?；;\n]{0,38}(?:不是不可能|低概率|是战术|特殊收益)/,
       note:'自刀是高成本、低概率战术，不是绝不可能；可以作为弱概率，不能当硬事实。'},
@@ -39461,7 +39482,9 @@ function wwDisputeRecordText(w,p,forVote){
         var key=r.uid+'|'+c;
         if(seen[key])return;seen[key]=1;
         var x={p:r.p,ref:r.ref,text:wwClipSpeech(c,110,50)};
-        if((d.refuteRe&&d.refuteRe.test(c))||/(?:不成立|不对|错误|伪逻辑|不能算|不能当|哪里废|凭什么|不能因此|不是废|未必|并不|不代表|不能单凭|不能只看)/.test(c))rebuts.push(x);
+        var reb=!!(d.refuteRe&&d.refuteRe.test(c));
+        if(!reb&&d.name!=='被查杀后没验另一边不能站边')reb=/(?:不成立|不对|错误|伪逻辑|不能算|不能当|哪里废|凭什么|不能因此|不是废|未必|并不|不代表|不能单凭|不能只看)/.test(c);
+        if(reb)rebuts.push(x);
         else claims.push(x);
       });
     });
@@ -39475,6 +39498,9 @@ function wwDisputeRecordText(w,p,forVote){
   var L=['【争议记录】',
     '· 同一条理由多人复述仍是一份材料；先看首提、原话、复述者和是否已被拆。',
     '· 支持者团队质量、独立性和是否复读/冲锋/接话，是判断预言家真假的有效比较项；硬信息不足时尤其正常。人数只说明规模，不增加证据份数。'];
+  var seerClaims=wwActiveSeerClaimCount(w);
+  if(seerClaims===2)L.push('· 当前只有两条验人线：好人被其中一方查杀后，能从自己的底牌确定查杀者是假预，并把另一条线视为真预，不需要先验另一边；旁观者不能因此踩被查杀者。');
+  else if(seerClaims>=3)L.push('· 当前有三条及以上验人线：被查杀者能排除查杀她的线，但仍需在其余多条线中分辨，不能直接认定某一条一定真。');
   if(found.length){
     found.slice(0,4).forEach(function(x){
       var speakers={},names=[];
@@ -39527,12 +39553,7 @@ function wwSpeakTask(p,base){
     '【警徽流改验】真验人位可以根据新信息改验，但改离上次公开警徽流时，必须明确说“原计划验A，我改验B，因为……”，并同步给出新的接徽分支。不能悄悄验到外置位后再突然套一套新计划。其他玩家只能按最后一次完整公开的计划理解；没有解释的改验只降低信息清晰度，不自动判狼。\n'+
     '【人数先列座】判断村民、神职或狼坑是否超数时，先列出具体座位再数，不能凭印象说“超过坑位”。';
   var fairness=wwStanceFairnessText(V.ww,p);
-  var seerContest=false;
-  try{
-    seerContest=((wwSeerCommitmentLedger(V.ww).claims||[]).filter(function(c){
-      return c&&c.p&&c.p.alive&&!c.retractedDay;
-    }).length>1);
-  }catch(e){}
+  var seerContest=wwActiveSeerClaimCount(V.ww)>1;
   var plain=goldTalkRule+publicReasoningRule+(disputeRecord?('\n'+disputeRecord):'')+wwBountySeerRuleText()+wwRiskStrengthRuleText()+base+(wwHushOn()
     ? '\n【说话要求】始终按本角色的语气、句长和情绪说话，口癖少量自然，不要写成同一种分析员。公开发言控制在 2~4 句、约 120~260 个汉字。没信息就直说，别硬编狼坑。'
     : '\n【说话要求】始终按本角色的语气、句长和情绪说话，口癖少量自然，不要写成同一种分析员。用你的人设和口气，长短随角色。说怀疑/信任谁、理由、投谁；没信息就直说，别硬编狼坑。')+
@@ -39556,7 +39577,7 @@ function wwSpeakTask(p,base){
     (wwVoteFactText(V.ww)?'\n'+wwVoteFactText(V.ww):'');
   plain+=wwFourWolfDraftRule(p,V.ww);
   plain+='\n'+wwWolfPitScopeText();
-  plain+='\n'+wwSeerRebuttalQualityText();
+  if(seerContest||p&&(p.role==='seer'||p.role==='medium'))plain+='\n'+wwSeerRebuttalQualityText();
   plain+='\n'+wwClaimResultGrammarRuleText();
   if(p&&(p.role==='seer'||p.role==='medium')){
     plain+='\n【真验人位踩假验】你从自己的私有底牌知道对跳者是假，但给场上听的理由要用当前公开信息能讨论的内容。可以盘对方报这个验人的目的、可能的狼队格式和队友位置、哪句话像在保狼/避开队友/提前知道某人是好人，也可以盘时间线、查验结构、目标和后续回应。这些只是分析方向，不是固定清单，不必硬套。禁止用“她没金水、只有查杀、只能撕徽、警徽交不出去”当假验证据；也不要因为判断某条报验是假，就自动把她的被查杀目标洗成好人——狼可以查杀狼。';
@@ -40809,7 +40830,11 @@ function wwDedupePromptLines(txt){
     out.push(line);
   });
   var text=out.join('\n');
-  return {text:text,removed:Math.max(0,src.length-text.length),before:src.length,after:text.length};
+  var sections=text.split(/\n{2,}/).map(function(x){
+    var t=String(x||'').trim(),first=t.split('\n')[0]||'';
+    return {label:first.replace(/^[·\-]\s*/,'').slice(0,28)||'未命名段落',chars:t.length};
+  }).filter(function(x){return x.chars>0}).sort(function(a,b){return b.chars-a.chars}).slice(0,12);
+  return {text:text,removed:Math.max(0,src.length-text.length),before:src.length,after:text.length,sections:sections};
 }
 function wwSysFor(p,task){
   var w=V.ww,L=[],r=p.role,dyn=[];
@@ -40821,11 +40846,12 @@ function wwSysFor(p,task){
     var latestDeathSpeech=wwLatestDeathSpeechText(w);
     if(latestDeathSpeech)dyn.push(latestDeathSpeech);
   }
+  L.push(wwSourcePriorityText());
+  L.push(wwGenderLine());
   /* 先让它「变成」这个角色：性格、说话方式、脾气、和在场人的关系，都在下面这一块里 */
   L.push('【你现在就是这个人本人，正在亲身参加一局狼人杀】你不是在扮演一个角色，也不是在写故事，而是用自己本来的性格、脾气、说话习惯和情绪亲自观察、怀疑、站边和投票。\n\n'+
     '你发生过的事情、你所在世界的其他记忆、现实关系和场外经历，都不能在这局狼人杀里聊，也不能当成牌桌上的事实。\n\n'+
     '=== 以下都是你自己 ===\n'+wwCharBlock(p)+'\n=== 以上都是你自己 ===');
-  L.push(wwGenderLine());   /* 【新】不知道性别就按女生：别默认大家都男的 */
   L.push('【你是谁 / 你的身份】你是 '+wwName(p)+'（别人喊「'+(p.seq||'?')+'号」就是在喊你，名单里写「'+wwName(p)+'」的那一行也是你）。你的身份是【'+WW_ROLE_NAME[r]+'】。'+
     (r==='villager'?'无特殊能力。听发言盘 1~2 个狼和理由，独立投票；被怀疑时用时间线自证。':
      r==='seer'?'每晚验一人。报验前先核对私有验人结果卡：公开说过的“今晚准备验谁”只是计划，不是结果；实际改验就明确说改验。必须按座位号报出当夜真实目标和金水/查杀。被质疑时正面回答最关键的问题，通常首轮起跳。':
@@ -40852,7 +40878,6 @@ function wwSysFor(p,task){
      '狼队成员。白天装好人，可悍跳、假金水、假查杀。悍跳前先过时间线：首夜验人发生在任何上警、发言和警徽表现之前，首验理由只能用盲选、头像、名字、座位、眼缘或历史印象，绝不能引用“上警积极、发言、警徽表现”等白天信息；每天只新增一夜查验，死讯后仍是同一天。'+
      '如果你仍在公开穿预且没有退水，从第二个白天开始每天必须报新一夜的金水/查杀或明确改验；'+(wwBoard(w.count,w).nightmare?'想用“被恐没验”就明确说出来并保持前后一致，':'本板没有梦魇，绝对不能声称被梦魇恐惧，必须编出一个可继续圆世界线的验人结果，')+'绝不能整轮只聊票型漏掉查验。'+
      '不要为了伪造查杀而反射性给对跳者编一个查验结果；但在公开站边和归票上仍要直接把不退水的对跳者打成悍跳狼/狼方，不能把“别乱编查杀”误解成“对跳者先宽容”。下一验优先外置位金水拉票或反踩真预，不要浪费在已经起跳且不退水的对跳者身上。'));
-  L.push(wwSourcePriorityText());
   if(wwBoard(w.count,w).mechanicwolf)L.push('【机械狼伪装时序】'+WW_MECHANIC_DISPLAY_RULE);
   if(wwIsPackWolf(p))L.push('【神职衣服默认接法】若有人公开点名你是某个具体神职（如守卫、女巫）而你不是，默认先接住，不要当场说“我不是这张牌”“我没跳过”。真通灵验小狼只会报狼，不会给狼发好人神职；因此发牌者更可能是在做局，未必是敌人。即使无法判断对方是好人代跳还是机械狼，也先把衣服穿上，把旧身份解释成藏牌、试探或挡刀。不能假定未翻牌的死者不是真女巫/真守卫，也不能把“真神可能还活着”当成拒绝接牌的理由；真神若对跳，正好借机把她逼出来，坚持自己的身份线，把对方打成抢衣服或假神，争取抗推，至少也为狼队锁定神职位置。狼队要敢跳身份和真神对抗，不要为了讨好真神主动否认。只有接牌会造成无法解释且狼队完全没有对跳、反打或夜间处理方案时，才改用模糊回应；仍然不要直接说“我不是X”。');
   if(wwIsPackWolf(p)&&wwWolfJobOf(p)==='jump'&&!(w.seerRetractions&&w.seerRetractions[p.uid]))
@@ -41033,7 +41058,12 @@ function wwSysFor(p,task){
   WW_PROMPT_DEDUPE_LAST={system:sysPack.removed,dynamic:dynPack.removed};
   try{
     WW_DYNMAP[sysTxt]=dynTxt;
-    WW_DYNMETA[sysTxt]={p:p,task:task,dedupe:{system:sysPack.removed,dynamic:dynPack.removed}};
+    WW_DYNMETA[sysTxt]={p:p,task:task,dedupe:{
+      system:sysPack.removed,dynamic:dynPack.removed,
+      sections:sysPack.sections.map(function(x){return {kind:'系统',label:x.label,chars:x.chars}})
+        .concat(dynPack.sections.map(function(x){return {kind:'局面',label:x.label,chars:x.chars}}))
+        .sort(function(a,b){return b.chars-a.chars}).slice(0,10)
+    }};
     var ks=Object.keys(WW_DYNMAP);
     if(ks.length>6){
       for(var i=0;i<ks.length-4;i++){
@@ -41087,7 +41117,8 @@ async function wwCall(sys,usr,maxtok,temp,opt){
     requestChars:String(usr||'').length,totalChars:promptChars,
     approxTokens:Math.ceil(promptChars/1.6),
     dedupeSystemChars:Number(meta&&meta.dedupe&&meta.dedupe.system||WW_PROMPT_DEDUPE_LAST.system)||0,
-    dedupeDynamicChars:Number(meta&&meta.dedupe&&meta.dedupe.dynamic||WW_PROMPT_DEDUPE_LAST.dynamic)||0
+    dedupeDynamicChars:Number(meta&&meta.dedupe&&meta.dedupe.dynamic||WW_PROMPT_DEDUPE_LAST.dynamic)||0,
+    sections:(meta&&meta.dedupe&&meta.dedupe.sections||[]).slice(0,8)
   };
   WW_PROMPT_METRICS.push(metric);
   if(WW_PROMPT_METRICS.length>30)WW_PROMPT_METRICS=WW_PROMPT_METRICS.slice(-30);
@@ -42791,6 +42822,7 @@ async function wwVoteAI(p,pool){
   var deadWolfWords=wwDeadWolfLastWordsText(w);
   var voteTurn=wwSpeechOpportunityText(w,p,true);
   var disputeRecord=wwDisputeRecordText(w,p,true);
+  var seerContest=wwActiveSeerClaimCount(w)>1;
   var jobHint=job?('你的分工是'+WW_WOLF_JOB_NAME[job]+'：'+WW_WOLF_JOB_VOTE[job]+'这只是默认建议，不压过真人玩家的明确指挥或本夜狼队讨论；不要无脑帮队友冲票。'):'';
   var bindHint=wwWolfBindVoteText(p);
   var own=wwLastOwnSpeech(p);
@@ -42836,7 +42868,7 @@ async function wwVoteAI(p,pool){
     '“狼不会这么送/查杀太顺”不是硬证据，不能单独排除另一条世界线。'+
     '技能结果通常只有操作者自己能说清，未翻牌时不要把“全是自述”直接当狼点；要对照她先前公开的舞池、毒口、守人或查验与后续死亡结果是否持续一致，是否有对跳。符合只能提高可信度，冲突才需要追问。'+
     (wwBoard(w.count,w).nightmare?'梦魇守卫板里，报被恐导致当夜没有结果是中性事实，不能只凭“没给结果”投她。':'');
-  goodHint+='\n'+wwSeerRebuttalQualityText()+
+  goodHint+=(seerContest?('\n'+wwSeerRebuttalQualityText()):'')+
     '\n【投票前双边重想】只要求你在心里认真比较，不需要长篇解释：'+
     '①先假设你准备投的人确实是狼：她这轮的发言、站边和票向怎样成立，可能和谁共边？信息不足时直接承认排不出具体队友，不要硬凑完整狼队。'+
     '②再假设她是好人：那是谁更像狼，另一条验人线或另一个主票目标要怎样解释这些公开事实？'+
@@ -47264,7 +47296,7 @@ async function wwPoliceVote(p,pool){
     '\n【同金水与跟风】后手在已经听见先手报验后重复同一目标、同一金水，零新增信息本身不能成为投票理由；先手只是信息出现更早，不等于更真。后手重复通常不是狼的高收益操作，但狼也可能故意复读，所以只算中性到略不利于狼的结构，不能单独定罪。多人重复同一句“后手零新增”只算同一份弱理由，不是多份证据；若多条同口径表态扎堆支持一边，应把可能的冲锋/跟风结构纳入比较，但不能倒过来直接判另一边是真。'+
     '\n【首日狼坑】没有硬信息时，点出“X/Y开一狼”、列几个候选、暂时不锁完整狼坑都正常。不能因为狼坑散、候选多、没给完整名单就投人；只有候选数超过剩余狼位、把出局者当今天票口或前后票口正冲突才算问题。'+
     '\n“警徽流完整、分叉清楚、表达流畅、听起来更像”是中性项，双方都能做到，不能作为主要支持理由。后跳者只复述第三人先提出的质疑、没有新增事实时，也不能获得更高可信度。'+
-    wwCampaignViewCompareRule()+
+    (wwActiveSeerClaimCount(V.ww)>1?wwCampaignViewCompareRule():'')+
     '\n【警徽分支由程序生成】公开只要说“警徽流开A、B、C”，默认接徽分支就成立了，不需要预言家逐条口述。不能因为谁没有念“A好谁接、A狼谁接”而扣分，也不能把默认规则算成某人的额外加分。若有人说“只有某位预言家交了分支”，必须是其原话真的逐条说过；否则不得采用。'+
     '\n【双跳收益可以比较，但不能单凭一个动作定真假】如果后手狼想抢警徽，确实可能更愿意给查杀搏力度；如果后手没这么做，可以据此稍微考虑“她可能是在像真预一样正常报金水”。但狼也可能用力度相近的金水装自然，真预也不是想发查杀就能发。只能说这是一条可讨论的收益差，不能写成硬证据。'+
     '\n【金水与查杀的证明力、压力分开看】金水和查杀本身都不能单独证明发验者是真预；但查杀通常会逼出回应、亮身份和公开站边，金水一般没有同样强的即时对抗。两线竞争时，查杀方通常更有推进价值，尤其在查杀目标回应很弱时，可以先处理查杀位。查杀更有压力不等于查杀者自动为真；被查杀者若是普通村民，也不能因为没有夜间反证或时间线就直接判狼，仍要比较两名跳预者的发言、规则、计划和支持者结构。'+
@@ -51210,6 +51242,9 @@ function wwInfoHTML(){
         '系统 '+w.lastPromptMetric.systemChars+' · 局面 '+w.lastPromptMetric.dynamicChars+' · 本轮任务 '+w.lastPromptMetric.requestChars+'<br>'+
         '本局累计：'+(Number(w.promptCallCount)||0)+' 次请求 · 约 '+(Number(w.promptRoughTokensTotal)||0)+' tokens<br>'+
         '完全重复行已省：'+(Number(w.promptDedupeCharsTotal)||0)+' 字符'+
+        ((w.lastPromptMetric.sections||[]).length?('<br>最大卡片：'+(w.lastPromptMetric.sections||[]).slice(0,5).map(function(x){
+          return esc(x.kind+' · '+x.label+' · '+x.chars+' 字符');
+        }).join('<br>')):'')+
         '</div></details>'):'')+
       '<div class="ww-help-actions"><button class="ghost" type="button" onclick="GAME.wwInfo(0)">关闭</button>'+
         (w.over?'':'<button class="ghost" type="button" style="color:var(--warn)" onclick="GAME.wwInfo(0);GAME.wwStop()">结束本局</button>')+
