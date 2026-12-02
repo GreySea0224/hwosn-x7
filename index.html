@@ -16311,10 +16311,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-   最后更新：2026-12-01 */
+   最后更新：2026-12-02 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-02 · 身份命中回投与自曝时序】
+狼人杀现在能正确识别“警长票·首轮”和 PK 后重投记录。被通灵师精确报中身份的玩家如果听完后用警长票回投该验人者，AI 必须单独比较“身份发对、双狼做线、机械狼学过目标、纯猜中”几条线，不再只按普通支持人数处理；一般支持者仍不需要逐个解释。目标在验人者报验前已经主动公开的身份，只算预曝信息，即使报验后又重复，也不会被算成独立验证；目标排在验人者前面时会收到“先等报验再决定是否亮身份”的提醒。真通灵持有警徽时每天要交代下一验；公开盾口和真实守人履历分开，守卫放假盾口诱刀不算违约。“机械狼学猎人后获得验人眼”被列为明确规则错误，旧分支没有新事实时不能反复复活成主线。提示词体积统计改为按真实标题卡分别计数，金水长卡只在场上出现金水话题时加载，发言和投票任务里重复附带的狼坑范围、双跳质量等规则只保留一份；角色人设和历史上下文参数不变。
 
 【最近更新 · 2026-12-02 · 被查杀者视角与卡片级省流】
 两条验人线时，好人被其中一方查杀后，从自己的底牌就能确定查杀者是假预，并把另一条线视为真预；不需要先验另一边，旁观者也不能因此踩她。三名及以上同时对跳时，仍需分辨其余多条线。“争议记录”会识别“没验另一边凭什么站边”并把“她不站对面还能站谁”记为公开反驳。省流模式新增卡片级体积统计、公共规则前缀复用和按需加载的双预规则；通用证据底线压缩为关键结论，完整详细版仍在“照旧”设置中。角色人设不压缩。
@@ -16751,7 +16754,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=193;  /* 193：被查杀者视角与卡片级省流 */
+const GUIDE_VER=194;  /* 194：身份命中回投与自曝时序 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -34573,6 +34576,92 @@ function wwPublicSeerCampText(w){
   return '【公开阵营对照（只按公开发言/票型，不读取私人理由）】\n'+out.join('\n')+
     '\n· 比较两边时看谁在主动带队、谁只是跟随、谁的公开支持者更像在互相接话或切割。公开支持数量本身不证明真假；没有解析到支持者也不等于没有团队。';
 }
+/* 普通“我支持某预”只是弱线索；但“X精确报中Y身份，Y听完后用警长票回投X”
+   是带身份回应的高信息票型，必须把身份发对、双狼和机械狼世界线一起盘。 */
+function wwExactHitPoliceReplyText(w){
+  if(!w||!w.players||!w.players.length)return '';
+  var roleKey=wwBoard(w.count,w).medium?'medium':'seer';
+  var claims=(wwSeerCommitmentLedger(w).claims||[]).filter(function(c){
+    return c&&c.p&&!c.retractedDay&&!wwPublicClaimClosedByFlip(w,c.p,roleKey);
+  });
+  if(!claims.length)return '';
+  var votes=wwVoteFactRows(w).filter(function(v){return v&&v.kind==='police'});
+  if(!votes.length)return '';
+  var rows=wwPublicEventRows(w),out=[],seen={},data=wwPublicIdentityData(w);
+  claims.forEach(function(c){
+    (c.checks||[]).forEach(function(x){
+      if(!wwSpecificRoleResult(x.result))return;
+      var target=wwPlayerByUidTarget(w,Number(x.seq));
+      if(!target)return;
+      var hitVote=votes.filter(function(v){
+        return Number(v.day)>=Number(x.day)&&Number(v.voter)===Number(target.seq)&&Number(v.target)===Number(c.p.seq);
+      })[0];
+      if(!hitVote)return;
+      if(Number(w.day)>Number(hitVote.day)+1)return;
+      var key=c.p.uid+'|'+target.uid+'|'+x.result;
+      if(seen[key])return;seen[key]=1;
+      var source=wwFindCheckRow(rows,c,x);
+      var preReport=wwTargetPreReportIdentityClaims(w,target,x.result,rows,source);
+      var confirmed=!preReport.length&&wwTargetSelfConfirmsResult(w,target,x.result,rows,source);
+      var claimCount=0;
+      Object.keys(WW_ROLE_NAME).some(function(k){if(WW_ROLE_NAME[k]===x.result){claimCount=Object.keys(data[k]||{}).length;return true}return false});
+      if(x.result==='机械通灵师')claimCount=Object.keys(data.mechanicwolf||{}).length;
+      out.push('· '+wwTag(c.p)+'在 '+x.ref+' 报 '+wwTag(target)+'＝【'+x.result+'】；'+
+        wwTag(target)+'随后警长票→'+wwTag(c.p)+'。'+
+        (preReport.length?' 目标在报验前已公开说过这个身份，这条票不能当作听到结果后的独立回应。':
+          (confirmed?' 目标已在报验后公开确认这个身份；当前同身份公开声明 '+claimCount+' 条，仍不是主持人翻牌。':
+            ' 目标尚未在报验后公开确认这个身份。')));
+    });
+  });
+  if(!out.length)return '';
+  var lines=['【身份命中后的警长票回应 · 必须盘】'].concat(out.slice(-3));
+  lines.push('· 这不是普通“支持者人数”，也不是要求解释所有支持者。只针对被精确报中身份的人，听完后明确用警长票回投验人者。');
+  lines.push('· 至少比较：①验人者身份发对；②目标与验人者双狼做线；③机械狼学过目标后冒充验人位；④狼纯猜中目标身份。');
+  if(wwBoard(w.count,w).mechanicwolf)
+    lines.push('· 机械狼分支只能算低概率旁支，必须同时解释两条验人线、普通小狼位置和为什么没有更常见的悍跳结构；不能只靠“学过目标”反复当主线。');
+  lines.push('· 目标后来亲口确认身份、且没有同身份对跳，会提高“身份发对”的分量并降低双狼、纯猜中；但单边声明仍不等于主持人翻牌。'+
+    '若仍要保留目标为狼，必须交代她的同身份对跳、技能表现或机械狼表面身份；不能只说“也可能是狼”就跳过这条回应。'+
+    '若主推双狼或验人者作假，要说明目标这次身份回应和后续身份线哪一步对不上，不能用“凭什么支持她”代替推理。');
+  return lines.join('\n');
+}
+function wwPublicGuardShieldDeceptionText(w){
+  if(!w||!wwBoardHasGuard(w))return '';
+  var data=wwPublicIdentityData(w),guards=data.guard?Object.keys(data.guard).map(function(k){return data.guard[k].p}).filter(Boolean):[];
+  if(!guards.length)return '';
+  var relevant=wwPublicEventRows(w).filter(function(r){
+    var t=String(r.text||'');
+    return /(?:守卫|守了|自守|守人|盾口|没刀|不刀|空门)/.test(t);
+  });
+  if(!relevant.length)return '';
+  return '【公开盾口与真实守人分开】当前公开自称守卫：'+guards.slice(-3).map(wwTag).join('、')+
+    '。公开盾口是发言，不是主持人翻牌的真实夜间行动；好人守卫可以故意报假盾口骗狼。'+
+    '评价“狼为什么没刀X”时，至少保留：守卫真守、守卫放假盾口诱刀、狼队判断错误、女巫或机械盾等其他结算。'+
+    '不能用公开盾口和刀口暂时不吻合，直接反推通灵师是假；也不能把某人的假守人口径写成记错履历或承诺违约。';
+}
+function wwMechanicHunterTopicText(w){
+  if(!w||!wwBoard(w.count,w).mechanicwolf)return '';
+  var rows=wwPublicEventRows(w),topic=rows.filter(function(r){
+    var t=String(r.text||'');
+    return /(?:机械(?:狼|通灵|猎人)[^。！？!?；;\n]{0,36}猎人|(?:学过?|学习)[^。！？!?；;\n]{0,12}猎人|猎人[^。！？!?；;\n]{0,36}机械(?:狼|通灵|猎人))/.test(t);
+  });
+  if(!topic.length)return '';
+  var names=[],seen={},errorRow=null,corrected=false;
+  topic.forEach(function(r){
+    if(r.p&&!seen[r.uid]){seen[r.uid]=1;names.push(wwTag(r.p)+'【'+r.ref+'】')}
+    var t=String(r.text||'');
+    if(/(?:(?:学过?|学习)[^。！？!?；;\n]{0,12}猎人|机械(?:狼|猎人))[^。！？!?；;\n]{0,50}(?:第二夜|下一夜|此后|从第二夜|继续)[^。！？!?；;\n]{0,24}(?:真验|查验|验人|通灵眼)/.test(t))errorRow=r;
+    if(/(?:学猎人|学过?猎人)[^。！？!?；;\n]{0,36}(?:拿的是?枪|只有枪|不是验人眼|不能继续验|不能验人)/.test(t))corrected=true;
+  });
+  var lines=['【机械猎人旧分支 · 已讨论】',
+    '· 公开提到过这条话题：'+names.slice(0,8).join('、')+'。多人重说不增加证据份数。',
+    '· 精确报中猎人可能来自真通灵，也可能来自机械狼学过目标；这个分支可以保留，但必须有新事实才提高权重。'+
+      '没有新查验、票型、身份冲突时，后续只能一句“我仍保留机械狼旁支”，不能换人长篇复活成主线。',
+    '· 规则边界：机械狼学猎人当夜立即得到枪；所学表面身份立即成立；但不会得到通灵查验能力。'+
+      '“学猎人后第二夜起拥有真查验”是明确规则错误。'];
+  if(errorRow)lines.push('· 已出现规则错误：'+wwTag(errorRow.p)+'在 '+errorRow.ref+' 把学猎人写成了后续验人能力。此错误已经被程序标出，后置玩家不得复读。');
+  if(corrected)lines.push('· 场上已经有人拆过“学猎人拿枪不是验人眼”，被拆后不能换人重说复活。');
+  return lines.join('\n');
+}
 function wwPublicRoleVoteLeaderText(w){
   if(!w||!w.players||!w.players.length)return '';
   var data=wwPublicIdentityData(w),rows=wwPublicEventRows(w),roles=['seer','medium','witch','beehunter','guard','dancer','hunter','idiot'],out=[];
@@ -34893,6 +34982,12 @@ function wwCurrentTurnText(w,p){
   if(seerLineStatus)L.push(seerLineStatus);
   var campCompare=wwPublicSeerCampText(w);
   if(campCompare)L.push(campCompare);
+  var exactHitReply=wwExactHitPoliceReplyText(w);
+  if(exactHitReply)L.push(exactHitReply);
+  var guardShieldDeception=wwPublicGuardShieldDeceptionText(w);
+  if(guardShieldDeception)L.push(guardShieldDeception);
+  var mechanicHunterTopic=wwMechanicHunterTopicText(w);
+  if(mechanicHunterTopic)L.push(mechanicHunterTopic);
   var resultNeutrality=wwCheckResultNeutralityText(w);
   if(resultNeutrality)L.push(resultNeutrality);
   var roleLeaders=wwPublicRoleVoteLeaderText(w);
@@ -35439,7 +35534,8 @@ function wwDirectVillagerClaim(txt,speakerSeq){
     if(!c||/(?:如果|若|要是|假如|假设|万一)/.test(c))continue;
     if(/(?:不是|并非|没(?:有)?(?:说过|说|认过|认|报过|报|跳过|跳|自称)|从未|从来没)[^。！？!?；;\n]{0,16}(?:村民|平民|民)/.test(c))continue;
     if(/(?:她|他|你|别人|有人|\d{1,2}\s*号)[^。！？!?；;\n]{0,24}(?:说|称|表示|认为|复述|转述|引用|报|报道)[^。！？!?；;\n]{0,12}(?:我|本人)[^。！？!?；;\n]{0,12}(?:村民|平民)/.test(c))continue;
-    var direct=/(?:我|本人)(?:是|就是|才是|本来就是|这边是|报|报一下|跳|穿|拿|底牌是|身份是|身份为|这张牌是)[^。！？!?；;\n]{0,8}(?:普通)?(?:村民|平民)/.test(c)||
+    var direct=/(?:我|本人|本宫|朕|孤|老夫|老娘|老子)(?:是|就是|才是|本来就是|这边是|报|报一下|跳|穿|拿|底牌是|身份是|身份为|这张牌是)[^。！？!?；;\n]{0,8}(?:普通)?(?:村民|平民)/.test(c)||
+      /^(?:我|本人|本宫|朕|孤|老夫|老娘|老子)[^。！？!?；;\n]{0,18}(?:这张|底牌|身份)[^。！？!?；;\n]{0,8}(?:是|为|就是)[^。！？!?；;\n]{0,8}(?:普通)?(?:村民|平民)/.test(c)||
       /(?:我|本人)(?:认下|认领|认)(?:自己|本人)?(?:这张|这个)?(?:身份|底牌)?(?:是|为|就是)?\s*(?:普通)?(?:村民|平民)(?:这张牌|这个身份)?/.test(c)||
       /(?:我先|先|我直接|直接)?(?:把|将)?(?:自己的|我的)?(?:牌|身份)?(?:亮平|亮明|摊开|说清|交代)[：:，,\s]*(?:我是|我)?[^。！？!?；;\n]{0,8}(?:普通)?(?:村民|平民)/.test(c)||
       /(?:我的|这张)?底牌(?:是|为|就是)[^。！？!?；;\n]{0,6}(?:普通)?(?:村民|平民)/.test(c)||
@@ -35501,7 +35597,7 @@ function wwClaimIdentityRoles(txt,speakerSeq){
       var plain=role==='villager'?'(?:普通)?':'';
       var p1=new RegExp('^\\s*(?:我)?(\\d{1,2})\\s*号[^，,。！？!?；;\\n]{0,8}[，,：:]\\s*(?:真)?'+plain+name);
       var p2=new RegExp('^\\s*(?:我)?(\\d{1,2})\\s*号?[\\s，,：:]*(?:真)?'+plain+name);
-      var p3=new RegExp('(?:我|本人)(?:是|就是|才是|本来就是|这边是|起跳|跳)?\\s*(?:\\d{1,2}\\s*号?)?[，,：:\\s]*(?:真)?'+plain+name);
+      var p3=new RegExp('(?:我|本人|本宫|朕|孤|老夫|老娘|老子)(?:是|就是|才是|本来就是|这边是|起跳|跳)?\\s*(?:\\d{1,2}\\s*号?)?[，,：:\\s]*(?:真)?'+plain+name);
       var p4=new RegExp('(?:身份(?:是|为)|我报(?:身份)?(?:是|为)?)\\s*(?:真)?'+plain+name);
       var p5=new RegExp('身份(?:我)?(?:摊开|摆明|说)[^。！？!?；;\\n]{0,16}(?:是|为)?(?:真)?'+plain+name);
       var p6=new RegExp('(?:直接说|直说|先说|报一下|说下|说清楚)[^。！？!?；;\\n]{0,6}身份[^。！？!?；;\\n]{0,10}(?:是|为|就是)?(?:真)?'+plain+name);
@@ -36149,7 +36245,7 @@ function wwVoteFactRows(w){
       return;
     }
     if(e.k!=='vote')return;
-    var kind=/^警长票[：:]/.test(text)?'police':(/^投票[：:]/.test(text)?'exile':'');
+    var kind=/^警长票(?:[·・][^：:\n]+)?\s*[：:]/.test(text)?'police':(/^投票\s*[：:]/.test(text)?'exile':'');
     if(!kind)return;
     text.split(/\n+/).forEach(function(line){
       var m=line.match(/^(.+?)\s*→\s*(\d{1,2})\s*号/);
@@ -36179,7 +36275,7 @@ function wwVotePowerRows(w){
       return;
     }
     if(e.k!=='vote')return;
-    var kind=/^警长票[：:]/.test(text)?'police':(/^投票[：:]/.test(text)?'exile':'');
+    var kind=/^警长票(?:[·・][^：:\n]+)?\s*[：:]/.test(text)?'police':(/^投票\s*[：:]/.test(text)?'exile':'');
     if(!kind)return;
     batch++;
     var pm=text.match(/👮\s*(\d{1,2})\s*号\s*票权\s*1\.5/);
@@ -36572,8 +36668,10 @@ function wwPublicCheckFactsText(w){
     (c.checks||[]).forEach(function(x){
       var target=wwPlayerByUidTarget(w,Number(x.seq));
       if(!target||!x.result)return;
-      var exact=wwSpecificRoleResult(x.result),confirmed=wwTargetSelfConfirmsResult(w,target,x.result,rows);
+      var exact=wwSpecificRoleResult(x.result);
       var source=wwFindCheckRow(rows,c,x);
+      var preReportClaims=wwTargetPreReportIdentityClaims(w,target,x.result,rows,source);
+      var confirmed=!preReportClaims.length&&wwTargetSelfConfirmsResult(w,target,x.result,rows,source);
       var sourceChecks=source?wwOwnMediumChecks(source.text,source.p&&source.p.seq):[];
       var sourceMatches=sourceChecks.some(function(y){return Number(y.seq)===Number(x.seq)&&String(y.result)===String(x.result)});
       if(!source||!sourceMatches)return;
@@ -36583,11 +36681,13 @@ function wwPublicCheckFactsText(w){
         if(v.claim.uid===c.p.uid&&v.target.uid===target.uid&&v.result===String(x.result)){signal=v;return true}
         return false;
       });
-      var confirmText=confirmed
-        ?(exact?'；目标本人已公开确认这个具体身份':'；目标本人已公开确认这个身份范围，不需要再被逼认具体职业')
+      var confirmText=preReportClaims.length
+        ?('；目标在报验前已经公开自称这个身份（'+preReportClaims[0].ref+'），所以本条只能说明她说过的信息被重复，不能算独立验证')
+        :(confirmed
+        ?(exact?'；目标在报验后公开确认这个具体身份':'；目标在报验后公开确认这个身份范围，不需要再被逼认具体职业')
         :(signal&&signal.status!=='pending'
           ?('；目标已用「'+signal.action+'」作出行动表态，行动上默认'+(signal.status==='correct'?'认下':'不认')+'这条查验；这不等于真实身份已验证，也不能单独确认任何一方阵营')
-          :(signal?'；目标的口头发言和退水/警长票行动都尚未形成确认':(mediumBoard?'；目标本人尚未口头确认':'；普通预言家板没有可独立核对的具体职业，目标口头认好不算验证')));
+          :(signal?'；目标的确认发言和退水/警长票行动都尚未形成报验后确认':(mediumBoard?'；目标尚未在报验后确认':'；普通预言家板没有可独立核对的具体职业，目标口头认好不算验证'))));
       out.push('· '+wwTag(c.p)+' 在 '+(x.ref||('D'+(x.day||'?')))+' 公开声称验 '+wwTag(target)+'＝【'+x.result+'】'+
         (exact?'（精确职业）':'（宽泛身份结果）')+confirmText+
         '\n  原话：'+wwClipSpeech(source.text,110,45));
@@ -37584,6 +37684,15 @@ function wwTakeRoundNovelty(p,raw){
   t=(t.slice(0,start.index)+t.slice(stop)).trim();
   if(p)p.roundNovelty=novelty;
   return {text:t,novelty:novelty};
+}
+function wwGoldTalkRelevant(w){
+  if(!w)return false;
+  var ledger=null;
+  try{ledger=wwSeerCommitmentLedger(w)}catch(e){}
+  if(ledger&&(ledger.claims||[]).some(function(c){
+    return c&&(c.checks||[]).some(function(x){return String(x.result||'')==='金水'});
+  }))return true;
+  return wwPublicEventRows(w).some(function(r){return /金水/.test(String(r&&r.text||''))});
 }
 /* 给公开发言配上“第几天、谁说的、当天第几条”，质问记录和原文搜索都靠它定位。 */
 function wwPublicEventRows(w){
@@ -39390,7 +39499,7 @@ function wwDayPlayStyleNeutralityText(p,w,forVote){
     '不能使用“太快、太果断、一句就站边、结论给得快、狼坑给得早、太有主见”来否定一个人；必须指出具体哪句事实、时间线、票型或因果推错。'+
     '一句可核验的硬矛盾可以立即支持站边和归票，不必等到所有人都同意。所谓“过度推理”不是狼点；只有把可能性说成事实、引用错原话、混淆时间点、无视已回应内容，才是具体错误。'+
     '\n【玩家打法中性·'+when+'核对】评价任何玩家时，先把可核验事实和表达风格分开。激进、直接点多个狼坑、主动指挥验人/毒人/归票、使用听感或预判、说话短或跳跃、提出少数世界线、拒绝回答明显不合理的追问，这些都只是打法风格，不能单独当成狼点。'+
-    '第一天或信息不足时使用位置学、相邻座位范围、警上警下分布做初步猜测，是真人局常见打法；若本人明确说“纯位置学、信息不足、只是暂猜”，只能当待更新假设，不能要求她像已经掌握硬证据一样解释，也不能事后用“当时没讲圆”直接定狼。抿牌、抿相、观察表情、凭直觉或感觉给结论、不想重复已经说烂的发言而提出新狼坑、暂时说“票X或票Y”，也都是正常打法；你可以不认同结论并指出具体风险，但不能只因为这些表达就认定她找狼不认真。'+
+    '第一天或信息不足时使用位置学、相邻座位范围、警上警下分布做初步猜测，是真人局常见打法；若本人明确说“纯位置学、信息不足、只是暂猜”，只能当待更新假设，不能要求她像已经掌握硬证据一样解释，也不能事后用“当时没讲圆”直接定狼。抿牌、抿相、观察表情、凭直觉或感觉给结论、不想重复已经说烂的发言而提出新狼坑、暂时说“票X或票Y”，也都是正常打法；你可以不采用一次，但说完“我不把直觉当硬证据”就应停止，不能多人轮流要求她证明直觉，也不能只因为这些表达就认定她找狼不认真。'+
     '“搅水”不能拿来泛指听感、表情判断、直觉或两个候选票。只有存在具体行为冲突时才可以讨论，例如实际票向与明确锁票承诺不符且没有新事实、故意同时替两边打票、把没有发生的票型说成已经发生，或前后给出互相冲突的事实。没有这类可核验冲突时，只能说“我不采用这个直觉”，不能说她在搅水。'+
     '被查杀者明确自称村民时，按普通村民规则判断：她没有夜间行动和主动技能，不要求交代夜间时间线或技能；第一天还没有历史票，没有过往票向也正常。本人已经说出的当前票向、身份声明、对查验和对手发言的回应仍要核对。村民声索本身不能证明好人，也不能单独证明狼，必须指出具体发言冲突。'+
     '有多名跳预者时，先比较双方公开发言本身：谁正面解释查验和当前票向、谁回答了具体质疑、谁的原话与公开事实冲突。验人力度也可以盘，但盘的是每名跳预者给目标和目标当时的相对位置与结果风险，不是拿两名跳预者谁先起跳来判真假。首夜验人理由、上线时点和两名跳预者谁先说谁后说都不作为真假预的比较项，也不拿来扣被查杀者。'+
@@ -39527,7 +39636,7 @@ function wwSpeakTask(p,base){
      那些硬模板会让六个 AI 说话像一个模子刻出来的，没了真人感。 */
   var face=wwFaceOn();   /* 【新·面杀】面杀围着桌子坐：允许用括号写语气、动作、神态 */
   var disputeRecord=wwDisputeRecordText(V.ww,p,false);
-  var goldTalkRule='\n【最高优先级 · 金水话题】'+
+  var goldTalkRule=wwGoldTalkRelevant(V.ww)?('\n【最高优先级 · 金水话题】'+
     '如果有人被发金水，禁止追问被发金水的人是否自证好人、是否接受这张金水、是否同意发金者的身份。'+
     '所有人都会说自己是好人，所以这种自称和发金水的人是不是真的没有任何关系，不能成为任何证据。'+
     '也禁止因为被发金水的人没有回应、在警下还没有发言、尚未轮到或已经没有发言机会，就说她的金水力度减弱。'+
@@ -39541,7 +39650,7 @@ function wwSpeakTask(p,base){
     '【普通上警与退水不是狼点】非预言家好人上警时说“我是好人、没有信息、先听后置位、过会退水”是正常流程，不是“滑”或“提前摘自己”。说了会退水但后来根据局势选择不退，也可能是正常策略；只有不退后拒绝解释、用退水承诺骗取信任，或行为与承诺形成具体冲突时才需要追问。\n'+
     '【主观指控先验真假】看到别人说“她发言太滑、太顺、太完整、像在摘自己、退水说太早”等评价时，先核对原话并问：这个行为是否本来就很正常？有没有具体事实冲突？如果没有，只能记作听感，不能跟风写进狼坑或主票理由。多人重复同一句主观评价仍只算一份。\n'+
     '【发言时点】某人在翻狼、决斗、出局等事件前已经说完，之后又没有新的发言机会时，不能说她“现在还怎样”“还不回头”或“没有回应”，也不能用她尚未发生的反应当证据。'+
-    '只能引用她事件前的原话，并明确说明等她下一次发言再看。';
+    '只能引用她事件前的原话，并明确说明等她下一次发言再看。'):'';
   var publicReasoningRule='\n【公开证据硬规则】'+
     '摘要、标题和首尾摘录只能用来定位，不能拿来给具体句子定罪。要引用原句、判“聊爆”、说“你原话如何”，或声称别人自认狼阵营、要求收队时，当前上下文必须先有完整原话；只有摘录时，第一行必须按现成格式写“【查原文】座位号 第几天 关键词”，查到完整原话后再完成这轮发言。'+
     '不能把“我只看到摘录”当结论，也不能在没有本人原句时虚构她说过接受狼队、认狼或收队的话。\n'+
@@ -39576,8 +39685,6 @@ function wwSpeakTask(p,base){
     wwDayPlayStyleNeutralityText(p,V.ww,false)+
     (wwVoteFactText(V.ww)?'\n'+wwVoteFactText(V.ww):'');
   plain+=wwFourWolfDraftRule(p,V.ww);
-  plain+='\n'+wwWolfPitScopeText();
-  if(seerContest||p&&(p.role==='seer'||p.role==='medium'))plain+='\n'+wwSeerRebuttalQualityText();
   plain+='\n'+wwClaimResultGrammarRuleText();
   if(p&&(p.role==='seer'||p.role==='medium')){
     plain+='\n【真验人位踩假验】你从自己的私有底牌知道对跳者是假，但给场上听的理由要用当前公开信息能讨论的内容。可以盘对方报这个验人的目的、可能的狼队格式和队友位置、哪句话像在保狼/避开队友/提前知道某人是好人，也可以盘时间线、查验结构、目标和后续回应。这些只是分析方向，不是固定清单，不必硬套。禁止用“她没金水、只有查杀、只能撕徽、警徽交不出去”当假验证据；也不要因为判断某条报验是假，就自动把她的被查杀目标洗成好人——狼可以查杀狼。';
@@ -39587,7 +39694,11 @@ function wwSpeakTask(p,base){
   }
   var seerCounter=wwTrueSeerCounterclaimText(p,V.ww);
   if(seerCounter)plain+=seerCounter;
+  var preReportWait=wwPreReportIdentityWaitText(V.ww,p);
+  if(preReportWait)plain+=preReportWait;
   if(p&&(p.role==='medium'||p.role==='seer')&&V.ww&&wwSheriffOn()&&!V.ww.badgeGone&&p.alive){
+    var dailyNextPlan=wwSeerDailyNextPlanText(V.ww,p);
+    if(dailyNextPlan)plain+=dailyNextPlan;
     if(wwCanSetBadgePlan(p,V.ww)){
       plain+='\n【真验人位警徽计划】警徽流的定义是“接下来准备验的人的名单”；“警徽流开A、B、C”就是宣称接下来按顺序验A、B、C，不是三种备选，也不是已经验完。公开时用真人局简写：先报身份和金水/查杀，再说“警徽流开A、B、C”，并用半句解释为什么这样顺验。'+
         '不需要展开“A好给A、A狼就撕徽”的完整分支，所有玩家都知道默认规则。首置位没有信息时，可以明确说“没信息，按位置顺验”或“随手顺验”。'+
@@ -39734,6 +39845,43 @@ function wwCanSetBadgePlan(p,w){
   if(!p||!w)return false;
   if(!w.badgeGone&&w.sheriffUid===p.uid)return true;
   return !!(w.electing&&!w.sheriffDone&&(w.policeUp||[]).indexOf(p.uid)>=0);
+}
+function wwSeerDailyNextPlanText(w,p){
+  if(!w||!p||!p.alive||(p.role!=='seer'&&p.role!=='medium'))return '';
+  if(Number(w.day)<2||!wwSheriffOn()||w.badgeGone||w.sheriffUid!==p.uid)return '';
+  var plans=wwBadgeFlowPlanRows(w).filter(function(x){return x&&x.p&&x.p.uid===p.uid});
+  var todayPlan=plans.filter(function(x){return Number(x.row.day)===Number(w.day)}).slice(-1)[0];
+  if(todayPlan)return '';
+  var last=plans.filter(function(x){return Number(x.row.day)<Number(w.day)}).slice(-1)[0];
+  var flow=last?wwBadgeFlowSequenceFromText(last.row.text):[];
+  var lastCheck=(p.check||[]).filter(function(c){
+    return c&&Number(c.day)===Number(w.day)&&(p.role==='medium'?c.kind==='medium':!c.kind);
+  }).slice(-1)[0];
+  var target=lastCheck?wwPlayerByUid(lastCheck.uid):null;
+  return '\n【今天必须交代下一验】'+
+    (flow.length?('你上一轮公开顺验是 '+flow.join('、')+'号。'):'你上一轮没有解析出完整顺验名单，但今天仍要给出下一验。')+
+    (target?(' 昨夜已经查验 '+wwTag(target)+'，本轮先按真实结果报验。'):' 本轮先报昨夜新增结果。')+
+    '报完后必须明确下一夜继续验谁；若沿用旧顺验，直接说“继续按上次顺验”；若改验，说“原计划验A，我改验B，因为……”，并同步更新接徽方向。'+
+    '不能只报完昨夜结果就整轮不交代下一验。';
+}
+function wwPreReportIdentityWaitText(w,p){
+  if(!w||!p||!p.alive||!wwSheriffOn())return '';
+  var plans=wwBadgeFlowPlanRows(w).filter(function(x){
+    return x&&x.p&&x.p.alive&&Number(x.row.day)<Number(w.day);
+  });
+  var rows=wwPublicEventRows(w);
+  for(var i=plans.length-1;i>=0;i--){
+    var x=plans[i],flow=wwBadgeFlowSequenceFromText(x.row.text);
+    var planStep=Number(w.day)-Number(x.row.day)-1,plannedSeq=planStep>=0?Number(flow[planStep]||0):0;
+    if(!plannedSeq||plannedSeq!==Number(p.seq))continue;
+    var spokeToday=rows.some(function(r){return r&&r.uid===x.p.uid&&Number(r.day)===Number(w.day)});
+    if(spokeToday)continue;
+    return '\n【你会先说，验人者后报】'+wwTag(x.p)+'在 '+x.row.ref+' 公开计划的首个顺验目标是 '+wwTag(p)+
+      '，而'+wwTag(x.p)+'本轮还没报这条结果。除非你正在测试'+wwTag(x.p)+'、判断她大概率是假验，或公开身份能立刻救轮次，'+
+      '否则先不要主动爆出自己对应的精确身份，等'+wwTag(x.p)+'报完再决定认不认。'+
+      '你先说“我是村民/守卫/女巫”等身份，会抹掉这条查验的独立价值，也可能反过来帮假验补答案；仍可正常聊逻辑、站边和票向。';
+  }
+  return '';
 }
 function wwActivePublicSeerClaim(p,w){
   if(!p||!w)return null;
@@ -40286,7 +40434,8 @@ function wwReasoningDisciplineText(){
     '同一核心理由如果前面已经有两名玩家完整说过，后续发言只能补充新的对象、新增事实或指出前一条推导的具体缺口；也可以直接说“我认同这条，不重复”，不能换一批词复读成多个独立证据。'+
     '实际接徽人不在生前报的某一条分支里，不能单独证明被验者必狼：可能存在临时改验、原接徽人当夜死亡、转交最信任好人或狼警长做局。只有公开交接说明与规则、时间线、查验数量或实际落点同时正面冲突且没有替代解释时，才降级判断。'+
     '【证据先验真再采用】其他人先说了某条观点，不等于观点成立；多人复读也不等于多份证据。采用一条观点前，先核对它引用的原话、发言天数、主语、条件性和角色占位。条件句不能被改写成断言，反驳一个错误分支的人不能被写成提出该分支的人。'+
-    '\n'+wwWolfPitScopeText()+'\n'+wwSeerRebuttalQualityText();
+    '\n'+wwWolfPitScopeText()+
+    (gw&&wwActiveSeerClaimCount(gw)>1?('\n'+wwSeerRebuttalQualityText()):'');
 }
 function wwSpecificRoleResult(result){
   var r=String(result||'');
@@ -40395,39 +40544,48 @@ function wwIdentityDisclosureAuditText(w){
   return '【身份公开时点审查（程序按公开轮次核对）】\n'+out.slice(-4).join('\n')+
     '\n· 警上第一次模糊报验可以理解；第二次仍拒绝回应更具体身份，信息价值已经发生变化，必须显著增加狼面。';
 }
-function wwTargetSelfConfirmsResult(w,target,result,rows){
-  if(!w||!target||!result)return false;
-  /* 普通预言家板只有金水/查杀，目标说“我是好人/我认金水”只是自述；
-     通灵师板报具体表面职业，目标认具体职业才有较强核对价值。 */
-  if(!wwBoard(w.count,w).medium)return false;
+function wwTargetMatchingIdentityClaim(t,result,targetSeq){
   var roleKey=null;
   Object.keys(WW_ROLE_NAME).some(function(k){if(WW_ROLE_NAME[k]===result){roleKey=k;return true}return false});
   if(result==='机械通灵师')roleKey='mechanicwolf';
-  var mine=(rows||wwPublicEventRows(w)).filter(function(r){return r.uid===target.uid});
+  var text=String(t||'');
+  if(roleKey&&wwClaimIdentityRoles(text,targetSeq).indexOf(roleKey)>=0)return true;
   if(!roleKey&&/(?:好人身份|神职|神)/.test(String(result))){
-    if(mine.some(function(r){
-      return /(?:我|本人)[^。！？!?；;\n]{0,20}(?:是|就是|认|承认|确认)[^。！？!?；;\n]{0,18}(?:好人神职|神职面|神职身份|神|有身份)/.test(String(r.text||''));
-    }))return true;
+    if(/(?:我|本人)[^。！？!?；;\n]{0,20}(?:是|就是|认|承认|确认)[^。！？!?；;\n]{0,18}(?:好人神职|神职面|神职身份|神|有身份)/.test(text))return true;
   }
   if(!roleKey){
     var rangeNames=Object.keys(WW_ROLE_NAME).map(function(k){return WW_ROLE_NAME[k]}).filter(function(name){
       return name&&name!==result&&String(result).indexOf(name)>=0;
     });
     if(rangeNames.length>1){
-      return mine.some(function(r){
-        var claimed=wwClaimIdentityRoles(r.text,target.seq);
-        return claimed.some(function(role){
-          return rangeNames.indexOf(WW_ROLE_NAME[role])>=0;
-        });
-      });
+      var claimed=wwClaimIdentityRoles(text,targetSeq);
+      if(claimed.some(function(role){return rangeNames.indexOf(WW_ROLE_NAME[role])>=0}))return true;
     }
   }
+  if(roleKey)return false;
+  var esc=String(result||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return new RegExp('(?:我|本人)[^。！？!?；;\\n]{0,10}(?:认|认下|确认|就是|是)\\s*'+esc).test(text)&&
+    !new RegExp('(?:不认|不是|并非|不确认)[^。！？!?；;\\n]{0,8}'+esc).test(text);
+}
+/* 报验前已经公开说过的身份，会污染这条查验的独立验证价值。
+   之后即使目标再复述一遍，也不能当成她听到结果后才被验证。 */
+function wwTargetPreReportIdentityClaims(w,target,result,rows,claimRow){
+  if(!w||!target||!result||!claimRow)return [];
+  return (rows||wwPublicEventRows(w)).filter(function(r){
+    return r&&r.uid===target.uid&&Number(r.idx)<Number(claimRow.idx)&&
+      wwTargetMatchingIdentityClaim(r.text,result,target.seq);
+  });
+}
+function wwTargetSelfConfirmsResult(w,target,result,rows,claimRow){
+  if(!w||!target||!result)return false;
+  /* 普通预言家板只有金水/查杀，目标说“我是好人/我认金水”只是自述；
+     通灵师板报具体表面职业，目标认具体职业才有较强核对价值。 */
+  if(!wwBoard(w.count,w).medium)return false;
+  if(!claimRow)return false;
+  if(wwTargetPreReportIdentityClaims(w,target,result,rows,claimRow).length)return false;
+  var mine=(rows||wwPublicEventRows(w)).filter(function(r){return r.uid===target.uid});
   return mine.some(function(r){
-    var t=String(r.text||'');
-    if(roleKey&&wwClaimIdentityRoles(t,target.seq).indexOf(roleKey)>=0)return true;
-    var esc=String(result||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    return new RegExp('(?:我|本人)[^。！？!?；;\\n]{0,10}(?:认|认下|确认|就是|是)\\s*'+esc).test(t)&&
-      !new RegExp('(?:不认|不是|并非|不确认)[^。！？!?；;\\n]{0,8}'+esc).test(t);
+    return Number(r.idx)>Number(claimRow.idx)&&wwTargetMatchingIdentityClaim(r.text,result,target.seq);
   });
 }
 /* 同一目标的精确验人与模糊金水分开算收益。
@@ -40451,14 +40609,19 @@ function wwIdentityConfirmationSupportText(w){
     if(!vague.length)return;
     var target=wwPlayerByUidTarget(w,seq);
     if(!target)return;
-    var ex=exact[0],vg=vague[0],confirmed=wwTargetSelfConfirmsResult(w,target,ex.check.result,rows);
+    var ex=exact[0],vg=vague[0],exRow=wwFindCheckRow(rows,ex.c,ex.check);
+    var preReportClaims=wwTargetPreReportIdentityClaims(w,target,ex.check.result,rows,exRow);
+    var confirmed=!preReportClaims.length&&wwTargetSelfConfirmsResult(w,target,ex.check.result,rows,exRow);
     out.push('· '+wwTag(target)+'同时被'+wwTag(ex.p)+'报【'+ex.check.result+'（精确）】、'+wwTag(vg.p)+'报【'+
-      vg.check.result+'（模糊）】。'+(confirmed?'她已公开认下这个精确职业：':'若她之后认下这个精确职业：')+
-      '主要增强'+wwTag(ex.p)+'的查验；'+wwTag(vg.p)+'只得到“不冲突”，没有得到新的身份证据，不能写成“认身份是在给'+wwTag(vg.p)+'兜底或抬轿”。');
+      vg.check.result+'（模糊）】。'+(preReportClaims.length
+        ?'她在报验前已公开自称这个身份，两条验人线都不获得独立验证价值。':
+        (confirmed?'她在报验后公开确认了这个精确职业：主要增强'+wwTag(ex.p)+'的查验；'+wwTag(vg.p)+'只得到“不冲突”。':
+          '若她在报验后认下这个精确职业，主要增强'+wwTag(ex.p)+'的查验；'+wwTag(vg.p)+'只得到“不冲突”。'))+
+      '不能写成“认身份是在给'+wwTag(vg.p)+'兜底或抬轿”。');
   });
   if(!out.length)return '';
   return '【认身份收益核对（程序按公开验人线）】\n'+out.slice(-4).join('\n')+
-    '\n· 若目标只是没表态，不能机械判狼；但一旦认下精确职业，就必须按上面的验人线归属证据。';
+    '\n· 若目标只是没表态，不能机械判狼；只有报验后本人确认精确职业，才按上面的验人线归属证据。报验前已经公开的身份只算预曝信息，不算独立验证。';
 }
 /* 平民声索超编只能证明“至少一个声索不实”，不能自动指定谁。 */
 function wwVillagerClaimAuditText(w){
@@ -40830,10 +40993,18 @@ function wwDedupePromptLines(txt){
     out.push(line);
   });
   var text=out.join('\n');
-  var sections=text.split(/\n{2,}/).map(function(x){
-    var t=String(x||'').trim(),first=t.split('\n')[0]||'';
-    return {label:first.replace(/^[·\-]\s*/,'').slice(0,28)||'未命名段落',chars:t.length};
-  }).filter(function(x){return x.chars>0}).sort(function(a,b){return b.chars-a.chars}).slice(0,12);
+  var sections=[],cur=null;
+  text.split('\n').forEach(function(line){
+    var t=String(line||'').trim(),m=t.match(/^【([^】]{1,48})】/);
+    if(m){
+      if(cur)sections.push(cur);
+      cur={label:m[1].slice(0,36),chars:line.length+1};
+    }else if(cur){
+      cur.chars+=line.length+1;
+    }
+  });
+  if(cur)sections.push(cur);
+  sections=sections.filter(function(x){return x.chars>0}).sort(function(a,b){return b.chars-a.chars}).slice(0,12);
   return {text:text,removed:Math.max(0,src.length-text.length),before:src.length,after:text.length,sections:sections};
 }
 function wwSysFor(p,task){
@@ -41478,7 +41649,8 @@ function wwWolfDoomedClaimInfo(p,w){
     (c.checks||[]).forEach(function(x){
       var target=wwPlayerByUidTarget(w,x.seq);
       if(!target||!wwSpecificRoleResult(x.result))return;
-      if(!wwTargetSelfConfirmsResult(w,target,x.result))return;
+      var checkRow=wwFindCheckRow(wwPublicEventRows(w),c,x);
+      if(!wwTargetSelfConfirmsResult(w,target,x.result,null,checkRow))return;
       if(!confirmed.some(function(y){return y.p.uid===c.p.uid&&y.target.uid===target.uid}))
         confirmed.push({p:c.p,target:target,result:x.result,day:x.day});
     });
@@ -42819,10 +42991,8 @@ async function wwVoteAI(p,pool){
   var soleKill=wwSoleClaimKillData(w);
   var soleActive=wwSoleActiveClaimData(w);
   var goodCounter=wwConfirmedGoodCounterclaimData(w);
-  var deadWolfWords=wwDeadWolfLastWordsText(w);
   var voteTurn=wwSpeechOpportunityText(w,p,true);
   var disputeRecord=wwDisputeRecordText(w,p,true);
-  var seerContest=wwActiveSeerClaimCount(w)>1;
   var jobHint=job?('你的分工是'+WW_WOLF_JOB_NAME[job]+'：'+WW_WOLF_JOB_VOTE[job]+'这只是默认建议，不压过真人玩家的明确指挥或本夜狼队讨论；不要无脑帮队友冲票。'):'';
   var bindHint=wwWolfBindVoteText(p);
   var own=wwLastOwnSpeech(p);
@@ -42868,8 +43038,7 @@ async function wwVoteAI(p,pool){
     '“狼不会这么送/查杀太顺”不是硬证据，不能单独排除另一条世界线。'+
     '技能结果通常只有操作者自己能说清，未翻牌时不要把“全是自述”直接当狼点；要对照她先前公开的舞池、毒口、守人或查验与后续死亡结果是否持续一致，是否有对跳。符合只能提高可信度，冲突才需要追问。'+
     (wwBoard(w.count,w).nightmare?'梦魇守卫板里，报被恐导致当夜没有结果是中性事实，不能只凭“没给结果”投她。':'');
-  goodHint+=(seerContest?('\n'+wwSeerRebuttalQualityText()):'')+
-    '\n【投票前双边重想】只要求你在心里认真比较，不需要长篇解释：'+
+  goodHint+='\n【投票前双边重想】只要求你在心里认真比较，不需要长篇解释：'+
     '①先假设你准备投的人确实是狼：她这轮的发言、站边和票向怎样成立，可能和谁共边？信息不足时直接承认排不出具体队友，不要硬凑完整狼队。'+
     '②再假设她是好人：那是谁更像狼，另一条验人线或另一个主票目标要怎样解释这些公开事实？'+
     '③最后比较哪边更合理、更有事实支撑，而不是谁说得更响、谁复读得更多、谁先开口、谁更完整。'+
@@ -42881,13 +43050,9 @@ async function wwVoteAI(p,pool){
     '①关键票会直接改变出局结果或制造平票；②较关键票没有最终改变结果，但离平票很近，或目标此前已有人公开说要票、实际也有人跟投，可能是在补票或形成票团；'+
     '③孤立非关键票是大票差下没人提前要票、也没人跟投的单张票。较关键票可以成为重要疑点，但必须结合本人解释和改票方向；'+
     '孤立非关键票只能追问一次，解释有对象和理由后不能继续当主票理由，更不能压过可信强身份和完整发言逻辑。';
-  goodHint+='\n'+wwWolfPitScopeText();
-  var resultNeutrality=wwCheckResultNeutralityText(w);
-  if(resultNeutrality)goodHint+='\n'+resultNeutrality;
   var fairness=wwStanceFairnessText(w,p);
   if(fairness)goodHint+='\n'+fairness;
-  if(roleCollision)goodHint+='\n'+roleCollision+
-    '\n出现这种碰撞时，“单边神职先不投”和“警徽移交默认可信”都只能算起点，不能直接闭合。票前必须说明你选哪条世界线、另一条为什么不成立；如果两条都还成立，就按“投错后谁会输、谁最像共同狼位”选，不能只写“她单边所以先信”。';
+  if(roleCollision)goodHint+='\n出现公开神职碰撞时，“单边神职先不投”和“警徽移交默认可信”都只能算起点，不能直接闭合。票前必须说明你选哪条世界线、另一条为什么不成立；如果两条都还成立，就按“投错后谁会输、谁最像共同狼位”选，不能只写“她单边所以先信”。';
   if(claimAudit)goodHint+='\n'+claimAudit;
   if(soleKill)goodHint+='\n【单边查杀优先】'+
     (soleKill.roundComplete?'本轮发言已结束，':'本轮尚未全部发言完，暂不能封成最终单边，')+
@@ -42903,17 +43068,6 @@ async function wwVoteAI(p,pool){
     wwTag(goodCounter.rival)+'是存活对跳者。没有'+wwTag(goodCounter.rival)+'自身的夜数、漏报、规则、查验或明确假验硬冲突时，主票应集中到'+
     wwTag(goodCounter.rival)+'。若'+wwTag(goodCounter.rival)+'持有警徽，她按1.5票计算；把票分散到第三目标会直接增加她保命的机会。'+
     '另一个目标只有在有可核验硬矛盾时才值得优先于这个主冲突。';
-  if(deadWolfWords)goodHint+='\n'+deadWolfWords;
-  var seerAudit=wwSeerCommitmentText(w);
-  if(seerAudit)goodHint+='\n投票硬检查：\n'+seerAudit;
-  var disclosureAudit=wwIdentityDisclosureAuditText(w);
-  if(disclosureAudit)goodHint+='\n'+disclosureAudit;
-  var confirmationSupport=wwIdentityConfirmationSupportText(w);
-  if(confirmationSupport)goodHint+='\n'+confirmationSupport;
-  var villagerAudit=wwVillagerClaimAuditText(w);
-  if(villagerAudit)goodHint+='\n'+villagerAudit;
-  var badgeAudit=wwBadgeOutcomeAuditText(w);
-  if(badgeAudit)goodHint+='\n'+badgeAudit;
   var badgeEndorsement=wwBadgeEndorsementInfo(w);
   if(badgeEndorsement)goodHint+='\n【警徽支持规则】'+wwTag(wwPlayerByUidTarget(w,badgeEndorsement.giver))+' 把徽交给 '+
     wwTag(wwPlayerByUidTarget(w,badgeEndorsement.recipient))+'。'+
