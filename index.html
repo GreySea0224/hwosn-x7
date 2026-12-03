@@ -16316,6 +16316,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-02 · 视角聊爆与原话核验】
+狼人杀遇到“聊爆、原话、转述、口误”争议时，会自动把被讨论者之前的本人原句和相关上下文放进核验卡，警长投票前也能看到，不再只靠场记摘要或二次导出。规则把“视角聊爆、规则/时间线聊爆、普通措辞、座位/同音口误”分开：声称自己是通灵师/预言家却把另一条同身份线当成以后可认真考虑站边的选择，可判为视角聊爆，不能只因还有另一种字面解释就自动洗成措辞。真人明确指出的“聊爆”会先严肃核验；若AI仍反对，必须解释该角色从自己的底牌出发为何会这样说话。单个座位或同音错字在本人说明后只结案“座位/转述”这一项，不能连带洗掉机械狼语义或硬规则问题；“机械狼没起跳/双跳里不太可能有机械狼”按“没有额外第三个起跳位”理解，不代表两条对跳里绝不能有机械狼。跳通灵者攻击对手时还会检查自己的理由是否同样适用，例如自己也是警下金水，就不能双标地只拿这点踩对手。省流模式下证据底线、夜刀举证和机械狼学习目标说明进一步合并，提示词体积面板新增“发言、投票、夜间、场记、裁判”等请求类型次数和平均体积，角色人设与历史上下文参数不变。
+
 【最近更新 · 2026-12-02 · 身份命中回投与自曝时序】
 狼人杀现在能正确识别“警长票·首轮”和 PK 后重投记录。被通灵师精确报中身份的玩家如果听完后用警长票回投该验人者，AI 必须单独比较“身份发对、双狼做线、机械狼学过目标、纯猜中”几条线，不再只按普通支持人数处理；一般支持者仍不需要逐个解释。目标在验人者报验前已经主动公开的身份，只算预曝信息，即使报验后又重复，也不会被算成独立验证；目标排在验人者前面时会收到“先等报验再决定是否亮身份”的提醒。真通灵持有警徽时每天要交代下一验；公开盾口和真实守人履历分开，守卫放假盾口诱刀不算违约。“机械狼学猎人后获得验人眼”被列为明确规则错误，旧分支没有新事实时不能反复复活成主线。提示词体积统计改为按真实标题卡分别计数，金水长卡只在场上出现金水话题时加载，发言和投票任务里重复附带的狼坑范围、双跳质量等规则只保留一份；角色人设和历史上下文参数不变。
 
@@ -16754,7 +16757,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=194;  /* 194：身份命中回投与自曝时序 */
+const GUIDE_VER=195;  /* 195：视角聊爆与原话核验 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -30114,7 +30117,7 @@ var V={view:'hall',ocean:{busy:false},cids:[],mem:{},wordMode:'rand',w1:'',w2:''
     awakenedGuardTarget:'',awakenedGuardDay:0,awakenedGuardLast:'',awakenedGuardLastDay:0,awakenedGuardActionDay:0,awakenedGuardSuccessDay:0,awakenedGuardPending:false,
     awakenedWolfBeautyCharm:null,awakenedWolfBeautyCharmUsed:false,
     voteMode:'',votePick:null,voteHit:'',votePool:[],voteLeft:0,voteResolve:null,witchLog:[],
-    policeVoteMeta:{},voteMeta:{},
+    policeVoteMeta:{},voteMeta:{},promptKindCounts:{},promptKindChars:{},
     achStreaks:{},achUnlocks:[],profileOpen:false,profileTab:'overview'}};
 var MEMC={};
 
@@ -34662,6 +34665,153 @@ function wwMechanicHunterTopicText(w){
   if(corrected)lines.push('· 场上已经有人拆过“学猎人拿枪不是验人眼”，被拆后不能换人重说复活。');
   return lines.join('\n');
 }
+function wwEvidenceNormText(txt){
+  return String(txt||'').replace(/[\s，,。.!！？?；;：:“”"'‘’「」『』（）()【】[\]]+/g,'');
+}
+function wwEvidenceOverlapScore(text,hint){
+  var a=wwEvidenceNormText(text),b=wwEvidenceNormText(hint);
+  if(!a||!b)return 0;
+  if(a.indexOf(b)>=0)return 1000+b.length;
+  var score=0,seen={};
+  for(var i=0;i<b.length-1;i++){
+    var g=b.slice(i,i+2);
+    if(!g||seen[g])continue;
+    seen[g]=1;
+    if(a.indexOf(g)>=0)score+=Math.min(8,2+g.length);
+  }
+  if(/(?:站|通灵师|预言家|验人|查验|警徽流|视角)/.test(b)&&/(?:站|通灵师|预言家|验人|查验|警徽流|视角)/.test(a))score+=12;
+  return score;
+}
+function wwRelevantSpeechExcerpt(text,hint,maxChars){
+  var raw=String(text||'').replace(/\s+/g,' ').trim();
+  maxChars=Math.max(220,Number(maxChars)||460);
+  if(raw.length<=maxChars)return raw;
+  var clauses=raw.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[raw];
+  var best=0,bestScore=-1;
+  clauses.forEach(function(c,i){
+    var s=wwEvidenceOverlapScore(c,hint);
+    if(/(?:站|通灵师|预言家|验人|查验|警徽流|视角|好人代跳)/.test(c))s+=5;
+    if(s>bestScore){bestScore=s;best=i}
+  });
+  var start=Math.max(0,best-1),end=Math.min(clauses.length-1,best+1);
+  var out=clauses.slice(start,end+1).join('');
+  if(out.length>maxChars)out=wwClipSpeech(out,Math.max(120,maxChars-100),90);
+  return out;
+}
+function wwDisputeQuotedHint(txt){
+  var s=String(txt||''),re=/[“「『"]([^”」』"]{4,180})[”」』"]/g,m,best='',score=-1;
+  while((m=re.exec(s))){
+    var q=String(m[1]||'').trim(),sc=wwEvidenceOverlapScore(q,'通灵师站验人警徽流视角');
+    if(sc>score){score=sc;best=q}
+  }
+  if(best)return best;
+  var boom=s.search(/聊爆|圆不回来|视角/);
+  if(boom>=0)return s.slice(Math.max(0,boom-90),Math.min(s.length,boom+50));
+  return '';
+}
+function wwLastSeatBefore(txt,pos,excludeSeq){
+  var s=String(txt||'').slice(0,pos>0?pos:s.length),re=/(\d{1,2})\s*号/g,m,last=0;
+  while((m=re.exec(s)))if(Number(m[1])!==Number(excludeSeq))last=Number(m[1]);
+  return last;
+}
+function wwQuoteDisputeEvidenceText(w){
+  if(!w||!w.players||!w.players.length)return '';
+  var rows=wwPublicEventRows(w),disputes=[];
+  rows.forEach(function(r){
+    if(!r||Number(r.day)<Math.max(1,Number(w.day)-1))return;
+    var t=String(r.text||'');
+    if(!/(?:聊爆|圆不回来|视角|原话|转述|记岔|记成|打错字|错别字|口误|引用错误|谁说)/.test(t))return;
+    var boom=t.search(/聊爆|圆不回来|视角/),target=0;
+    if(boom>=0)target=wwLastSeatBefore(t,boom,r.p.seq);
+    if(!target){
+      var seats=[];(t.match(/\d{1,2}\s*号/g)||[]).forEach(function(x){
+        var n=Number(String(x).replace(/[^\d]/g,''));if(n&&n!==Number(r.p.seq)&&seats.indexOf(n)<0)seats.push(n);
+      });
+      target=seats[0]||0;
+    }
+    if(!target)return;
+    disputes.push({row:r,target:target,hint:wwDisputeQuotedHint(t),
+      priority:(boom>=0?100:0)+(r.p.isUser?40:0)+Number(r.day)*2});
+  });
+  disputes.sort(function(a,b){return b.priority-a.priority||b.row.idx-a.row.idx});
+  var out=[],seen={};
+  disputes.forEach(function(d){
+    if(out.length>=2||seen[d.target])return;
+    var target=wwPlayerByUidTarget(w,d.target);
+    if(!target)return;
+    var sources=rows.filter(function(r){
+      return r&&r.uid===target.uid&&Number(r.idx)<Number(d.row.idx);
+    });
+    if(!sources.length)return;
+    sources.sort(function(a,b){
+      var da=Math.abs(Number(d.row.day)-Number(a.day)),db=Math.abs(Number(d.row.day)-Number(b.day));
+      return da-db||b.idx-a.idx;
+    });
+    var src=sources[0],quote=wwRelevantSpeechExcerpt(src.text,d.hint||d.row.text,520);
+    seen[d.target]=1;
+    var isBoom=/(?:聊爆|圆不回来|视角)/.test(String(d.row.text||''));
+    out.push('· '+(d.row.p.isUser?'真人座位':'公开指控')+wwTag(d.row.p)+'在 '+d.row.ref+' 指出 '+wwTag(target)+
+      (isBoom?' 存在“聊爆/视角”问题：':' 涉及原话或转述争议：')+
+      '「'+wwClipSpeech(String(d.row.text||''),180,80)+'」'+
+      '\n  来源原话：'+wwTag(target)+' '+src.ref+'「'+quote+'」');
+  });
+  if(!out.length)return '';
+  return '【争议原话核验 · 先看原句】\n'+out.join('\n')+
+    '\n· “真人座位”只是内部权重标记，公开发言严禁说“真人/用户/系统提示”；只按座位号和公开原话讨论。'+
+    '\n· 判断“聊爆”先看角色视角：声称自己是真通灵/真预言的人，如果把另一条同身份验人线当成自己以后可以认真考虑站边的正常选项，这属于“视角聊爆/严重通灵面负面”，不能只因为还有另一种措辞解释就自动洗成普通口误。'+
+    '\n· 明显的同音字、乱码或可还原的单个座位错字，属于“口误/错字”，与视角聊爆分开记录。'+
+    '\n· 如果要否定这项指控，必须解释该角色从自己的底牌出发，为什么仍会合理说出这句话；不能只写“最多算措辞软”。找不到原话时只能写“未核到”，不能反指提出者乱编。';
+}
+function wwMechanicJumpClarificationText(w){
+  if(!w||!wwBoard(w.count,w).mechanicwolf)return '';
+  var rows=wwPublicEventRows(w).filter(function(r){
+    return r&&Number(r.day)>=Math.max(1,Number(w.day)-1)&&
+      (/机械狼[^。！？!?；;\n]{0,24}(?:没有|没|未|不)[^。！？!?；;\n]{0,12}(?:起跳|上警|跳|站出来)/.test(String(r.text||''))||
+        /(?:双人|双跳|对跳)[^。！？!?；;\n]{0,40}(?:不可能|不太可能|没有|不会)[^。！？!?；;\n]{0,18}机械狼/.test(String(r.text||'')));
+  });
+  if(!rows.length)return '';
+  var latest=rows[rows.length-1],claims=wwActiveSeerClaimCount(w);
+  return '【机械狼起跳语义】'+wwTag(latest.p)+'在 '+latest.ref+
+    ' 对“机械狼没起跳/双跳里不太可能有机械狼”的最新解释应理解为：机械狼没有作为额外的第三个验人位站出来。'+
+    '这不等于“当前两条对跳线里不可能有机械狼”；两条仍可能是真通灵+小狼，或真通灵+机械狼。'+
+    '它只是对狼队分工的概率判断，后续玩家不得再把它故意曲解成“机械狼绝对不可能参与对跳”。当前有效验人线 '+claims+' 条。';
+}
+function wwSeerSelfAppliedAttackText(w){
+  if(!w||!w.players||!w.players.length)return '';
+  var ledger=wwSeerCommitmentLedger(w),claims=(ledger.claims||[]).filter(function(c){return c&&c.p&&!c.retractedDay});
+  if(claims.length<2)return '';
+  var rows=wwPublicEventRows(w),out=[];
+  claims.forEach(function(c){
+    var myGood=(c.checks||[]).filter(function(x){
+      if(!wwPublicCheckIsGoodResult(x.result))return false;
+      var q=wwPlayerByUidTarget(w,x.seq);
+      return q&&(w.policeAll||[]).indexOf(q.uid)<0;
+    });
+    if(!myGood.length)return;
+    claims.forEach(function(o){
+      if(!o||o===c||!o.p)return;
+      var oGood=(o.checks||[]).filter(function(x){
+        if(!wwPublicCheckIsGoodResult(x.result))return false;
+        var q=wwPlayerByUidTarget(w,x.seq);
+        return q&&(w.policeAll||[]).indexOf(q.uid)<0;
+      });
+      if(!oGood.length)return;
+      var attack=rows.filter(function(r){
+        if(!r||r.uid!==c.p.uid||!wwMentionsSeq(String(r.text||''),o.p.seq))return false;
+        var t=String(r.text||'');
+        if(/(?:她打我|你打我)[^。！？!?；;\n]{0,30}(?:警下|零风险|金水)/.test(t))return false;
+        return /(?:警下|还没开口|没发言|不能反水|零风险|没风险|好编|省事)/.test(t);
+      }).slice(-1)[0];
+      if(!attack)return;
+      out.push('· '+wwTag(c.p)+'在 '+attack.ref+' 用“警下金水/没开口位造假风险低”一类理由攻击 '+wwTag(o.p)+
+        '；但 '+wwTag(c.p)+'自己的好人查验 '+myGood[0].seq+'号 同样在警下，'+wwTag(o.p)+'的 '+oGood[0].seq+'号 也在警下。'+
+        '这条理由对双方同时成立，没有区分力。'+wwTag(c.p)+'若继续拿它当主理由，必须指出两个目标在风险上的具体差异；否则应承认双方都只是低风险发验。');
+    });
+  });
+  if(!out.length)return '';
+  return '【跳验人位自查 · 自己的理由是否也适用】\n'+out.slice(-2).join('\n')+
+    '\n· 这不是直接判谁为狼；只是禁止双标。一个质疑若同样打在质疑者自己的验人线上，就不能用来证明对手更假。';
+}
 function wwPublicRoleVoteLeaderText(w){
   if(!w||!w.players||!w.players.length)return '';
   var data=wwPublicIdentityData(w),rows=wwPublicEventRows(w),roles=['seer','medium','witch','beehunter','guard','dancer','hunter','idiot'],out=[];
@@ -34988,6 +35138,12 @@ function wwCurrentTurnText(w,p){
   if(guardShieldDeception)L.push(guardShieldDeception);
   var mechanicHunterTopic=wwMechanicHunterTopicText(w);
   if(mechanicHunterTopic)L.push(mechanicHunterTopic);
+  var quoteDispute=wwQuoteDisputeEvidenceText(w);
+  if(quoteDispute)L.push(quoteDispute);
+  var mechanicJump=wwMechanicJumpClarificationText(w);
+  if(mechanicJump)L.push(mechanicJump);
+  var seerSelfAttack=wwSeerSelfAppliedAttackText(w);
+  if(seerSelfAttack)L.push(seerSelfAttack);
   var resultNeutrality=wwCheckResultNeutralityText(w);
   if(resultNeutrality)L.push(resultNeutrality);
   var roleLeaders=wwPublicRoleVoteLeaderText(w);
@@ -37719,11 +37875,16 @@ function wwQuestionTopics(txt){
   var s=String(txt||''),defs=[
     ['代跳/退水',/(?:代跳|压跳|退水)/],
     ['反水',/(?:反水|票9|投9|点4、9|4、9双狼)/],
+    ['视角聊爆',/(?:通灵师|预言家)[^。！？!?；;\n]{0,38}(?:站边|站另一|不急着站|站别)|(?:后面|后置|别的|其他|另一个)[^。！？!?；;\n]{0,24}(?:通灵师|预言家)[^。！？!?；;\n]{0,24}(?:站边|不急着站)/],
+    ['座位/转述',/(?:记成|记岔|记错|打错字|错别字|口误|错误转述|谁说|谁发|发错人|编号错)/],
+    ['机械狼起跳',/(?:机械狼)[^。！？!?；;\n]{0,30}(?:起跳|上警|跳|第三)|(?:双人|双跳|对跳)[^。！？!?；;\n]{0,30}(?:机械狼)/],
     ['警徽流',/(?:警徽流|徽流)/],
     ['验人',/(?:验人|查验|查杀|金水)/],
     ['身份',/(?:身份|猎人|守卫|女巫|梦魇)/],
     ['投票',/(?:投票|票型|归票|投谁)/]
   ],out=[];
+  if(/(?:通灵师|预言家)[^。！？!?；;\n]{0,38}(?:站边|站另一|不急着站|站别)|(?:后面|后置|别的|其他|另一个)[^。！？!?；;\n]{0,24}(?:通灵师|预言家)[^。！？!?；;\n]{0,24}(?:站边|不急着站)/.test(s))
+    return ['视角聊爆'];
   if(/(?:聊爆|圆不回来|不可能圆|话糙|我接一半|措辞.*(?:错|认))/.test(s)&&/(?:验|查验|查杀|金水|时间线|上警|夜里|白天)/.test(s))
     return ['聊爆/时间线'];
   defs.forEach(function(x){if(x[1].test(s))out.push(x[0])});
@@ -37741,6 +37902,7 @@ function wwSingleClaimedGod(p,w){
 function wwMinorWordingOnly(txt){
   var s=String(txt||'');
   if(!/(?:话糙|措辞|表达|用词|口误|说得不好|语气)/.test(s))return false;
+  if(/(?:视角|站边|站另一|不急着站|(?:后面|后置|其他|别的).{0,24}(?:通灵师|预言家))/.test(s))return false;
   return !/(?:时间线|规则|技能结果|查验结果|票型承诺|正面冲突|自爆|改验|前后颠倒|漏报|冲突)/.test(s);
 }
 function wwQuestionLacksHardBasis(txt,w){
@@ -37750,7 +37912,7 @@ function wwQuestionLacksHardBasis(txt,w){
   if(w&&wwPoliceVoteProofIssues(s,w).length)return true;
   if(w&&wwIdentityRecognitionIssues(s,w).length)return true;
   var styleOnly=/(?:太顺|理得太顺|说得太顺|像写好的|像提前写好|太完整|太全面|太整齐|太飘|太满|太绝对|划水|话少|话多|语气|态度|听感|不舒服|不像自己琢磨)/.test(s);
-  var styleHard=/(?:时间线|夜数|规则冲突|技能结果|查验结果|报验结果|假验|对跳|票型承诺|明确承诺|正面矛盾|前后矛盾|硬冲突|身份.{0,10}(?:冲突|矛盾)|验人.{0,10}(?:冲突|矛盾))/.test(s);
+  var styleHard=/(?:时间线|夜数|规则冲突|技能结果|查验结果|报验结果|假验|对跳|票型承诺|明确承诺|正面矛盾|前后矛盾|硬冲突|视角|站边|不急着站|身份.{0,10}(?:冲突|矛盾)|验人.{0,10}(?:冲突|矛盾))/.test(s);
   if(styleOnly&&!styleHard)return true;
   if(/(?:金水|接徽|备位)[^。！？!?；;\n]{0,34}(?:还是|到底|既|又|同时|矛盾|二选一)/.test(s)&&
     !/(?:时间线|规则|查验结果|技能结果|票型承诺|正面冲突)/.test(s))return true;
@@ -37817,6 +37979,16 @@ function wwAnswerLike(txt){
    只认一句“话糙/措辞错了”但没有补出新的首夜选人理由，仍然算未解决。 */
 function wwAnswerResolvesText(q,a){
   q=String(q||'');a=String(a||'');
+  var perspectiveQ=/(?:通灵师|预言家)[^。！？!?；;\n]{0,38}(?:站边|站另一|不急着站|站别)|(?:后面|后置|别的|其他|另一个)[^。！？!?；;\n]{0,24}(?:通灵师|预言家)[^。！？!?；;\n]{0,24}(?:站边|不急着站)/.test(q);
+  if(perspectiveQ){
+    return /(?:通灵师|预言家)[^。！？!?；;\n]{0,50}(?:视角|底牌|不能站|不该站|站边|假验作废|好人代跳|等对方报验)|(?:我|本人)[^。！？!?；;\n]{0,20}(?:视角聊爆|确实站错边|不该给.*站边)/.test(a);
+  }
+  var attributionQ=/(?:记成|记岔|记错|错误转述|发错人|谁发|谁报|打错字|错别字|口误|编号|座位)/.test(q)&&/(?:金水|验人|查验|\d{1,2}\s*号)/.test(q);
+  var typoCorrection=/(?:打错|写错|发错|记错|记岔|口误|错别字|号码写错|座位写错|应该是\s*\d{1,2}|改成\s*\d{1,2}|把\s*\d{1,2}[^。]{0,10}(?:写成|打成)\s*\d{1,2})/.test(a);
+  if(attributionQ&&typoCorrection)return true;
+  var mechanicJumpQ=/(?:机械狼)[^。！？!?；;\n]{0,30}(?:起跳|上警|跳|第三)|(?:双人|双跳|对跳)[^。！？!?；;\n]{0,30}(?:机械狼)/.test(q);
+  var mechanicJumpA=/(?:机械狼)[^。！？!?；;\n]{0,30}(?:没有|没|未|不)[^。！？!?；;\n]{0,14}(?:起跳|上警|跳|第三)|(?:只是|指的是)[^。！？!?；;\n]{0,24}(?:没有|没)[^。！？!?；;\n]{0,14}(?:起跳|上警)|(?:双人|双跳|对跳)[^。！？!?；;\n]{0,40}(?:不可能|不太可能|没有|不会)[^。！？!?；;\n]{0,18}机械狼|(?:机械狼)[^。！？!?；;\n]{0,20}(?:起跳)[^。！？!?；;\n]{0,50}(?:三个人|三条|第三)/.test(a);
+  if(mechanicJumpQ&&mechanicJumpA)return true;
   var badgeFlowQ=/(?:警徽流|徽流|接徽|递徽|备位)/.test(q)&&/(?:验过|没验|未验|金水|候选|后路|完整|整齐)/.test(q);
   if(badgeFlowQ){
     var badgeClarified=/(?:假设|条件|分支|只是.*(?:候选|备位|计划)|不代表|不等于|不是.*(?:验过|金水)|没(?:有)?说.*验过|没验|未验|没有验)/.test(a);
@@ -38073,9 +38245,11 @@ function wwScribeSys(w,rows){
     '1. 把同一个目标、同一主题的追问合并，不按每一句话重复建条目。\n'+
     '2. answered 只表示回答直接回应了原问题，并给出具体、能成立的解释；同时填 answerRefs。\n'+
     '3. 有回应，但只认“话糙、措辞错、我认”，或重复原结论、反怀疑别人，仍没补出能成立的替代解释，status 写 unresolved。完全没回应才写 unanswered。\n'+
+    '3A. 单个座位或同音字错误（例如把8号打成9号、明显的错别字）如果本人已经说明“打错了/口误/记岔”并指出原意，座位或转述这一项应写 answered；但如果同时还涉及不同的验人时间线或规则错误，必须拆成另一条问题，不能一起结案。\n'+
     '4. 普通角色提及、反问、情绪发泄不要硬做成新问题。\n'+
     '5. 一段长发言同时提到多人时，target 必须写真正被要求解释/回答的人，不能机械选择最先出现的编号。\n'+
-    '6. 只有 answered 会关闭问题；unresolved 仍是硬疑点。若验人时间线倒置，必须看到新的首夜选人理由才算解决，单纯改口称“盲验/看头像/名字”也要能回答为什么原话会写成白天表现。');
+    '6. 只有 answered 会关闭问题；unresolved 仍是硬疑点。若验人时间线倒置，必须看到新的首夜选人理由才算解决，单纯改口称“盲验/看头像/名字”也要能回答为什么原话会写成白天表现。\n'+
+    '7. “聊爆”要先分视角聊爆、规则/时间线聊爆和普通措辞。声称自己是通灵师/预言家的人，如果把另一条同身份验人线当成自己以后可以正常考虑站边的选项，这是视角聊爆，不能只记成“措辞差”。明显的乱码或单个座位错字则记口误。');
   L.push('【发言摘要规则】\n'+
     '1. 给每条新增公开发言写一条 summaries，ref 必须对应这条发言。\n'+
     '2. 摘要 60～140 个汉字，写成 2～3 句；极短发言可写 30～80 字。不能只复述标题。\n'+
@@ -38907,12 +39081,10 @@ function wwPublicReasoningBaselineText(w){
     '· 对跳验人时，一条未证实的世界线不能因为“刚好能解释对方为什么知道某身份”就被当成对方查验为假。目标本人先报出并确认某个具体身份时，这首先支持最先给出可验证结果的那条线；后来者说“我验到前者其实是另一种身份”，仍只是后来者的声明，必须比较世界线成本和独立证据。'
   ];
   if(wwHushOn())L=['【证据底线】',
-    '· 主持人公告和自己私有结果才算事实；别人的身份、药况、验人、守人和刀口链都只是声明。多人复述同一条仍是一份证据。',
-    '· 查杀始终保留三条线：真验人+目标狼、假验+目标狼、假验+目标好人。目标表水差不能单独排除第三条。',
-    '· 金水和查杀本身不能单独证明验人者真假；未验目标的阵营未知。被查杀者知道自己是好人时，可直接排除报查杀者，但旁观者不能替她认定哪条线一定真。',
-    '· 银水只证明曾被狼刀，不证明阵营；夜死、被票或被毒都不自动翻牌。',
-    '· 发言顺序、上警与否、措辞完整度不是身份证据。请用原话、票型、时间线、技能结果和支持者团队质量判断。',
-    '· 验到目标死亡不提高也不降低验人者真假；对跳仍在时，后续查验优先外置位。'];
+    '· 只把主持人公告和私有结果当事实；他人身份、验人、药况、守人和刀口链都只是声明，多人复述仍是一份。',
+    '· 查杀保留三条线：真验+目标狼、假验+目标狼、假验+目标好；金水和查杀本身都不证明发验者真假。',
+    '· 银水不证阵营，夜死/被票/被毒不自动翻牌；顺序、上警和措辞完整度也不是身份证据。',
+    '· 判断用原话、票型、时间线、技能结果和团队质量；目标死亡不改变验人者真假，对跳下一验优先外置位。'];
   var a=wwSeerCommitmentLedger(w),claims=(a.claims||[]).filter(function(c){return c&&c.p});
   var active=claims.filter(function(c){return !c.retractedDay});
   var retired=claims.filter(function(c){return !!c.retractedDay});
@@ -40404,7 +40576,6 @@ function wwReasoningDisciplineText(){
     '夜里只公开“谁出局”，不公开刀死还是毒死；夜死、死者和某人的矛盾、某人有动机，都不能单独证明是谁下的刀。多人重复同一个理由、多人投同一个人，也只是票型结果，不是几份独立证据。'+
     '【夜刀与举证责任】狼刀、空刀、刀谁属于狼队夜间行动。普通好人只能推测，没有义务解释狼队为什么选择某个刀口。“建议改验2号”和“2号当夜被刀”只是两个独立事实，不能自动推出该玩家提前知道刀口、与狼共边，或必须为2号死亡负责。可以问她“为什么判断2号更像好人、为什么更想验3号”，不能问“2号为什么死，你解释”。被问者回答“2号是狼队刀的，我不知道狼队理由；我判断2号偏好的理由如下”属于有效回答，不算回避。只有出现可核验硬冲突，例如她声称掌握本不该知道的刀口、技能或时间线矛盾，或明确承诺与实际行动正面冲突时，才能把夜死和她联系起来；“像提前知道”只能算弱猜测，不能作为定票主证据。'+
     '【验人与夜死不冲突不是验证】公开报验结果与夜死不冲突，只说明这条世界线暂时不能被排除，不是支持验人者真实的新证据。例如“1号报2号是村民，2号当夜被刀”，不能写成“验人跟夜死对得上，所以1号更像真的”。死者不能替验人结果自证，仍要独立核对验人者的夜数、时间线、后续查验和票型。'+
-    '【追问先查因果与举证义务】AI 不能因为有人提问就默认问题有效。若问题要求普通好人解释狼队夜间动机，却没有任何可核验冲突，应把该追问标为无效，不能记成“未回答”或狼点。被问者明确说明“这不是我的举证范围”并解释自己的原判断后，应按已回答处理；追问者若继续复读无效前提，应降为逻辑质量或带节奏线索，不能靠多人复读把它变成多份独立证据。'+
     '【警徽接收者的身份含义】接徽不是默认金水。先核对时间：传徽者白天先出局时，当夜准备验的人还没有结果；只有传徽者在夜里完成当夜查验后交徽，或此前已经公开报过接徽者为好人，接徽才可提高为较强线索。白天先出局却把徽交给未验目标，主要降低传徽者的真验人面，不能反过来直接把接徽者判成狼。接徽者不等于继承了最后一夜私有查验：她不知道死者验了谁、结果是什么是正常的。接徽者没有义务解释自己为什么被选中，也不需要替传徽者解释警徽流；只能评价传徽者为什么这样交，不能把接徽或没有解释本身当狼点。'+
     '【未翻牌出局不是已知身份】死亡或放逐通常只公布“谁出局”，除非主持人、技能结果或明确翻牌给出了身份，否则 6号是狼、7号是狼、11号是狼都只能写“判断为狼/狼面高”，不能写成已知事实。用“已出局三狼”去计算剩余狼坑时，必须标明这是当前判断，不能把推测直接当人头账。'+
     '单个报验结果仍可能是编的，验人线完整、警徽流工整不能证明每一次查验都为真；但“单边验人位是否成立”和“这一条验人结果是否可核”要分开。若本轮发言完整结束后仍只有一名活跃验人位、无人对跳，默认按真验人位处理，不因“她也可能是机械通灵”这种纯理论可能就推翻；只有正面硬矛盾才降级。'+
@@ -40412,9 +40583,9 @@ function wwReasoningDisciplineText(){
     '平民若发现某人的查验准确报出了自己的身份，应当为好人正视野。明知对方报对仍故意不作发对的回应，会直接削弱真验人位、帮助假验人位；局内 AI 不能凭空判定她一定是平民，但必须把这种拒绝配合评价为明显不利于好人的行为，不能当成“谨慎勇敢”。'+
     '被通灵师发查验的玩家，也要单独判断自己亮身份是否有正视野收益：若说明自己是村民或确切神职能帮助好人分辨谁是真通灵，且不会给狼暴露一个仍有夜间价值的关键身份，就应当考虑亮身份；一味藏身份可能让假通灵继续获得可信度。亮身份是否合理要看她的真实处境和公开信息，不能反过来把没有亮身份机械判狼。'+
     '同一目标同时有人报了精确职业、有人只报了模糊金水时，目标说明身份发对了会直接增强精确那条查验；模糊金水最多只是“不冲突”，不会获得新增身份证据。例如12号报1号“村民”、3号只报1号“金水”，1号说自己是村民主要是验证12号的精确查验，不能写成“自称村民是在给3号兜底或抬轿”。'+
-    WW_MECHANIC_DISPLAY_RULE+'因此机械狼学了女巫后，通灵师查到它应显示女巫，不能再以“技能次夜生效”解释成显示机械狼本体。机械狼第一夜可以学习并立即知道目标身份，所以“验人位报中一个具体神职”理论上仍可能来自机械狼；但若一名跳验人者同时声称“验到X是机械狼”和“X已经学习/知道Y的身份”，必须核对查验时点：X若已学习，表面身份应显示所学身份，不能同时显示机械狼本体。'+
+    '【机械身份显示】机械狼学习后，表面身份立即变成所学身份；但主动技能除猎人枪外要到下一夜才可用。通灵师验到具体神职，仍可能是学过该职业的机械狼；不能把“技能次夜生效”误成“表面身份也次夜生效”。'+
     (mechBoard?'\n【机械狼板专属：表面身份不等于阵营】在本板，“x号是真通灵师”和“x号的金水y号是机械狼”可以同时成立。通灵师查到的是表面职业，不是阵营；金水、具体神职、单边身份和接徽者都只能提高可信度，不能直接排除机械狼。全板只有一只机械狼；“机械守卫”“机械女巫”“机械通灵师”只是同一只机械狼学会不同身份后的表面职业，不是多只机械狼。每条主世界线和反世界线都必须给出唯一的机械狼落点；没有把握只能列互斥候选，不能同时认定两个人都是机械狼。':'')+
-    (mechBoard?'\n【怀疑机械狼后必须继续盘学习目标】如果怀疑 x 号是机械狼，要继续判断她第一夜学习了谁。机械狼学习 y 后会准确知道 y 的真实身份，自己的表面身份也变成 y 的身份。若 y 是女巫、守卫等具体职业，x 悍跳时可能给 y 发对应的准确身份来建立验人力度；若 y 是小狼，x 知道她是狼，却可能故意给 y 发村民、守卫等好人衣服，用来递话、拉拢或提醒她不要起跳。只有 x 学到的确实是真通灵师、形成“机械通灵师”分支时，才常见“先手查杀真通灵师”或继续装成通灵的打法；这不是所有机械狼的固定任务。机械通灵师从下一夜起才真正拥有通灵查验能力：第一夜没有正式查验，但可能利用学习目标得到的信息，后续报出的验人则可能是真结果，也可能是狼阵营故意说假。仍要结合退水、票向和后续行动，不能只凭一次具体金水就断言她是机械狼。':'')+
+    (mechBoard?'\n【机械狼学习目标】怀疑机械狼时要判断她第一夜学了谁：能准确报出神职，可能来自学习该目标；知道小狼身份却给好人衣服，也可能是在递话。只有学到真通灵并形成“机械通灵师”，才可能后续拥有真查验。这只是分支，仍要结合退水、票向和行动，不能凭一次具体金水定罪。':'')+
     '狼人可以编造任何具体验人结果，因此“她能报出一个很具体的身份”不证明她是真验人位；具体程度只代表这条说法值得核对，不代表为真。'+
     '同一条身份信息如果先被某人公开发言说出，后一位跳验人者再把它包装成“我验到”或“我推断另一只机械狼学过她”，这只是复述后补故事，不构成独立查验证据。'+
     '【单边验人位查杀优先】若本轮发言结束后，场上只有一名未退水的通灵师/预言家，且没有另一名验人位形成有效对跳，她报出的“查杀/狼人/机械狼”默认就是狼人目标，投票优先投这个查杀目标。被查杀者随后自称本板存在的其他神职，不自动推翻单边验人位；必须拿出验人位数错夜数、规则矛盾、明确假验或另一名验人位的硬冲突，才能反过来处理验人位。多人同职业声明或本轮尚未发言完时，先比较各条线，不能提前称单边。'+
@@ -41194,9 +41365,9 @@ function wwSysFor(p,task){
   L.push(wwSkillPlanDeceptionText(w));
   L.push('【行为大于言辞】评估立场时，实际投票结果和归票方向的权重高于口头质疑。口头施压预言家但实际投给悍跳狼，不能等同于把票挂在真预、实质站错边；'+
     '但正确票也可能卖队友，仍要结合硬矛盾判断，不能仅凭投过狼就直接洗白。');
-  L.push('【聊爆与措辞】两句话能同时成立就是措辞或表达差，不能持续定狼。'+
-    '原话与规则、时间线、查验或技能结果正面冲突且没有替代解释，才是聊爆；未解决时应优先票出。'+
-    '只说“话糙、说错”却没给出替代因果，不算解释成立；说别人聊爆后要改票，必须先撤销判断并说明替代解释。');
+  L.push('【聊爆与措辞】“聊爆”至少分三类：①视角聊爆，声称自己是真通灵/真预言的人把另一条同身份验人线当成以后可以认真考虑站边的正常选项；②规则或时间线聊爆，原话与查验、技能、夜数或公开票型正面冲突；③普通措辞差或可还原的口误。'+
+    '看到真人明确点“聊爆”时，先严肃核验原句和角色视角，不能因为句子还有另一种字面解释就自动归成第③类。只有明显的同音字、乱码或单个座位错字才优先按口误处理。'+
+    '如果仍认为不构成聊爆，必须说明该角色从自己声称的底牌出发，为什么还会合理说出这句话；只说“话糙、措辞软”不算解释。');
   L.push('【身份与票型】平民可以藏神，之后说“身份很硬、我有身份”是软跳，不是具体身份矛盾；“我有身份”“我的作用明天能看到”“可以验我”“别守我”也都不等于明确报了具体神职，平民可以用这些话挡刀、诈狼或接受查验。只有明确报具体神职后又改报另一具体神职，才是硬冲突；不能把“先暗示自己有身份、后承认其实是村民”写成先跳神后缩回村民。'+
     '发言位次由警长或系统安排，不是玩家选择。警长票＝支持当选，放逐票＝要求出局，二者不要求同号；违背明确承诺才算票型矛盾。'+
     '金水只证明预言家声称的验人结果，不要求金水与预言家同票；金水在没有明确承诺跟票时独立投别人，不能证明预言家是假预，也不能证明金水是狼。'+
@@ -41257,6 +41428,18 @@ var _WWAC=null,_WWRETHINK=0;
 var WW_HUSH='【别想太久】这是个快节奏的桌游，不是写论文：只做一次简短比较，先锁住最硬且仍未解决的一条主证据，再看反证。道歉、语气、票型、暗跳身份或突然反查杀都不能盖过未解决的规则/时间线硬冲突。别复述输入、别反复自我推翻；有数了就立刻按当前任务规定的字段给出结论，不省字段。';
 function wwHushOn(){return !(typeof cfg!=='undefined'&&cfg&&cfg.wwHush===false)}
 function wwScribeOn(){return !(typeof cfg!=='undefined'&&cfg&&cfg.wwScribe===false)}
+function wwPromptKindGuess(sys,usr,opt){
+  if(opt&&opt.kind)return String(opt.kind);
+  var u=String(usr||'');
+  if((opt&&opt.speech)||/(?:请发言|重新完成原任务|请直接说你要说的话|请留遗言)/.test(u))return '发言';
+  if(/(?:请投票|警长票)/.test(u))return '投票';
+  if(/(?:请整理这些新增公开事件)/.test(u))return '场记';
+  if(/(?:写标题|客观标题)/.test(u))return '标题摘要';
+  if(/(?:复盘|裁定|MVP)/.test(u))return '裁判';
+  if(/(?:核对旧原文|完整原文后让你重答|请求核对旧原文)/.test(u))return '查原文';
+  if(/(?:今晚|今夜|请决定|守护谁|查验谁|刀谁|用药|魅惑|蜂刺|学习谁)/.test(u))return '夜间';
+  return '其他';
+}
 async function wwCall(sys,usr,maxtok,temp,opt){
   var mt=(maxtok==null)?160:maxtok;   /* 0 是「不限制」：请求里就不放 max_tokens */
   opt=opt||{};
@@ -41284,6 +41467,7 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   var promptChars=String(systemContent||'').length+String(usr2||'').length;
   var metric={
     at:Date.now(),player:opt.player&&wwTag(opt.player)||'',speech:!!opt.speech,
+    kind:wwPromptKindGuess(sys,usr,opt),
     systemChars:String(systemContent||'').length,dynamicChars:String(dyn||'').length,
     requestChars:String(usr||'').length,totalChars:promptChars,
     approxTokens:Math.ceil(promptChars/1.6),
@@ -41300,6 +41484,10 @@ async function wwCall(sys,usr,maxtok,temp,opt){
       V.ww.promptCharsTotal=(Number(V.ww.promptCharsTotal)||0)+promptChars;
       V.ww.promptRoughTokensTotal=(Number(V.ww.promptRoughTokensTotal)||0)+metric.approxTokens;
       V.ww.promptDedupeCharsTotal=(Number(V.ww.promptDedupeCharsTotal)||0)+metric.dedupeSystemChars+metric.dedupeDynamicChars;
+      V.ww.promptKindCounts=V.ww.promptKindCounts||{};
+      V.ww.promptKindChars=V.ww.promptKindChars||{};
+      V.ww.promptKindCounts[metric.kind]=(Number(V.ww.promptKindCounts[metric.kind])||0)+1;
+      V.ww.promptKindChars[metric.kind]=(Number(V.ww.promptKindChars[metric.kind])||0)+promptChars;
     }
   }catch(e){}
   var msgs=[{role:'system',content:systemContent},{role:'user',content:usr2}];
@@ -51267,6 +51455,15 @@ function wwProfileHTML(){
   h+='<div class="gx-row"><button class="ghost" type="button" onclick="GAME.wwProfile(0)">关闭</button></div></div></div>';
   return h;
 }
+function wwPromptKindStatsHTML(w){
+  var counts=w&&w.promptKindCounts||{},chars=w&&w.promptKindChars||{},keys=Object.keys(counts);
+  if(!keys.length)return '';
+  keys.sort(function(a,b){return (Number(chars[b])||0)-(Number(chars[a])||0)});
+  return '请求分类：'+keys.slice(0,6).map(function(k){
+    var n=Number(counts[k])||0,c=Number(chars[k])||0;
+    return esc(k)+' '+n+'次/平均约'+Math.ceil((c/Math.max(1,n))/1.6)+'t';
+  }).join(' · ');
+}
 function wwInfoHTML(){
   var w=V.ww;if(!w||!w.helpOpen)return '';
   var b=wwBoard(w.count),rules=[],alive=wwAlive().length,me=wwMe(),mine=[],actions='',snapList='';
@@ -51395,6 +51592,7 @@ function wwInfoHTML(){
         '最近一次：约 '+Math.ceil(w.lastPromptMetric.totalChars/1.6)+' tokens · 共 '+w.lastPromptMetric.totalChars+' 字符<br>'+
         '系统 '+w.lastPromptMetric.systemChars+' · 局面 '+w.lastPromptMetric.dynamicChars+' · 本轮任务 '+w.lastPromptMetric.requestChars+'<br>'+
         '本局累计：'+(Number(w.promptCallCount)||0)+' 次请求 · 约 '+(Number(w.promptRoughTokensTotal)||0)+' tokens<br>'+
+        (wwPromptKindStatsHTML(w)?(wwPromptKindStatsHTML(w)+'<br>'):'')+
         '完全重复行已省：'+(Number(w.promptDedupeCharsTotal)||0)+' 字符'+
         ((w.lastPromptMetric.sections||[]).length?('<br>最大卡片：'+(w.lastPromptMetric.sections||[]).slice(0,5).map(function(x){
           return esc(x.kind+' · '+x.label+' · '+x.chars+' 字符');
