@@ -16316,6 +16316,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-03 · 查验时序与机械狼配合】
+狼人杀“精确身份行动表态”现在严格核对时间：只有D1竞选期间报出的查验，才能用同一轮竞选的退水和D1警长票评价；D2及以后报出的新验人只能看报验后的回应，D1票型不能再倒灌到D2验人。查杀/狼人结果被目标否认属于正常且必然的反应，不能支持或否定发验者真假，也不能要求真通灵解释狼为什么不承认查杀；只有具体好人身份在报验后被否认才形成冲突。“争议原话核验”也扩展到“X没点评/X没说过/X没解释/X没回应”这类反向指控，会自动回查本人原话，原句若确实做过该行为就标为可核篡改。普通小狼的机械狼协作卡新增“已知小狼队友接到跳通灵者警徽”的交叉：如果本人或已知队友收到好人分支警徽，传徽者会被列为高优先机械狼/假验候选，不能再同时写成“偏真通灵、机械风险低”；夜间选刀也会避开这条高优先机械狼线。跳验人者原有的双标自查继续保留，没有新增死亡/警徽独立锁真卡。
+
 【最近更新 · 2026-12-02 · 视角聊爆与原话核验】
 狼人杀遇到“聊爆、原话、转述、口误”争议时，会自动把被讨论者之前的本人原句和相关上下文放进核验卡，警长投票前也能看到，不再只靠场记摘要或二次导出。规则把“视角聊爆、规则/时间线聊爆、普通措辞、座位/同音口误”分开：声称自己是通灵师/预言家却把另一条同身份线当成以后可认真考虑站边的选择，可判为视角聊爆，不能只因还有另一种字面解释就自动洗成措辞。真人明确指出的“聊爆”会先严肃核验；若AI仍反对，必须解释该角色从自己的底牌出发为何会这样说话。单个座位或同音错字在本人说明后只结案“座位/转述”这一项，不能连带洗掉机械狼语义或硬规则问题；“机械狼没起跳/双跳里不太可能有机械狼”按“没有额外第三个起跳位”理解，不代表两条对跳里绝不能有机械狼。跳通灵者攻击对手时还会检查自己的理由是否同样适用，例如自己也是警下金水，就不能双标地只拿这点踩对手。省流模式下证据底线、夜刀举证和机械狼学习目标说明进一步合并，提示词体积面板新增“发言、投票、夜间、场记、裁判”等请求类型次数和平均体积，角色人设与历史上下文参数不变。
 
@@ -16757,7 +16760,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=195;  /* 195：视角聊爆与原话核验 */
+const GUIDE_VER=196;  /* 196：查验时序与机械狼配合 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -34714,15 +34717,23 @@ function wwLastSeatBefore(txt,pos,excludeSeq){
   while((m=re.exec(s)))if(Number(m[1])!==Number(excludeSeq))last=Number(m[1]);
   return last;
 }
+function wwAddressedSeatBefore(txt,pos,excludeSeq){
+  var s=String(txt||'').slice(0,pos>0?pos:s.length),re=/(?:^|[。！？!?；;\n])\s*(\d{1,2})\s*号[，,：:\s]*(?:你|您|本宫|朕|她|他)?/g,m,last=0;
+  while((m=re.exec(s)))if(Number(m[1])!==Number(excludeSeq))last=Number(m[1]);
+  return last;
+}
 function wwQuoteDisputeEvidenceText(w){
   if(!w||!w.players||!w.players.length)return '';
   var rows=wwPublicEventRows(w),disputes=[];
   rows.forEach(function(r){
     if(!r||Number(r.day)<Math.max(1,Number(w.day)-1))return;
     var t=String(r.text||'');
-    if(!/(?:聊爆|圆不回来|视角|原话|转述|记岔|记成|打错字|错别字|口误|引用错误|谁说)/.test(t))return;
+    var negRe=/(?:没有|没|未|从未|一个都?不|完全不|从不)[^。！？!?；;\n]{0,14}(?:点评|评(?:点)?|说过|说|提过|提到|解释|回应)/;
+    var negative=negRe.exec(t);
+    if(!/(?:聊爆|圆不回来|视角|原话|转述|记岔|记成|打错字|错别字|口误|引用错误|谁说)/.test(t)&&!negative)return;
     var boom=t.search(/聊爆|圆不回来|视角/),target=0;
     if(boom>=0)target=wwLastSeatBefore(t,boom,r.p.seq);
+    if(!target&&negative)target=wwAddressedSeatBefore(t,negative.index,r.p.seq)||wwLastSeatBefore(t,negative.index,r.p.seq);
     if(!target){
       var seats=[];(t.match(/\d{1,2}\s*号/g)||[]).forEach(function(x){
         var n=Number(String(x).replace(/[^\d]/g,''));if(n&&n!==Number(r.p.seq)&&seats.indexOf(n)<0)seats.push(n);
@@ -34730,8 +34741,9 @@ function wwQuoteDisputeEvidenceText(w){
       target=seats[0]||0;
     }
     if(!target)return;
-    disputes.push({row:r,target:target,hint:wwDisputeQuotedHint(t),
-      priority:(boom>=0?100:0)+(r.p.isUser?40:0)+Number(r.day)*2});
+    var hint=wwDisputeQuotedHint(t)||(negative&&/前置位/.test(t)?'前置位 点评 听感 评价':'');
+    disputes.push({row:r,target:target,hint:hint,negative:!!negative,
+      priority:(boom>=0?100:(negative?80:0))+(r.p.isUser?40:0)+Number(r.day)*2});
   });
   disputes.sort(function(a,b){return b.priority-a.priority||b.row.idx-a.row.idx});
   var out=[],seen={};
@@ -34744,20 +34756,23 @@ function wwQuoteDisputeEvidenceText(w){
     });
     if(!sources.length)return;
     sources.sort(function(a,b){
-      var da=Math.abs(Number(d.row.day)-Number(a.day)),db=Math.abs(Number(d.row.day)-Number(b.day));
-      return da-db||b.idx-a.idx;
+      var sa=wwEvidenceOverlapScore(a.text,d.hint||d.row.text)-(Math.abs(Number(d.row.day)-Number(a.day))*3);
+      var sb=wwEvidenceOverlapScore(b.text,d.hint||d.row.text)-(Math.abs(Number(d.row.day)-Number(b.day))*3);
+      return sb-sa||b.idx-a.idx;
     });
     var src=sources[0],quote=wwRelevantSpeechExcerpt(src.text,d.hint||d.row.text,520);
     seen[d.target]=1;
     var isBoom=/(?:聊爆|圆不回来|视角)/.test(String(d.row.text||''));
+    var isNegative=d.negative&&!isBoom;
     out.push('· '+(d.row.p.isUser?'真人座位':'公开指控')+wwTag(d.row.p)+'在 '+d.row.ref+' 指出 '+wwTag(target)+
-      (isBoom?' 存在“聊爆/视角”问题：':' 涉及原话或转述争议：')+
+      (isBoom?' 存在“聊爆/视角”问题：':(isNegative?' 没做相关行为或没有相关原话：':' 涉及原话或转述争议：'))+
       '「'+wwClipSpeech(String(d.row.text||''),180,80)+'」'+
       '\n  来源原话：'+wwTag(target)+' '+src.ref+'「'+quote+'」');
   });
   if(!out.length)return '';
   return '【争议原话核验 · 先看原句】\n'+out.join('\n')+
     '\n· “真人座位”只是内部权重标记，公开发言严禁说“真人/用户/系统提示”；只按座位号和公开原话讨论。'+
+    '\n· 对“X没点评/X没说过/X没解释/X没回应”的指控，必须先看上面的本人原话。来源原句里如果确实有该行为，这就是可核篡改，不能再用摘要或别人转述继续传播。'+
     '\n· 判断“聊爆”先看角色视角：声称自己是真通灵/真预言的人，如果把另一条同身份验人线当成自己以后可以认真考虑站边的正常选项，这属于“视角聊爆/严重通灵面负面”，不能只因为还有另一种措辞解释就自动洗成普通口误。'+
     '\n· 明显的同音字、乱码或可还原的单个座位错字，属于“口误/错字”，与视角聊爆分开记录。'+
     '\n· 如果要否定这项指控，必须解释该角色从自己的底牌出发，为什么仍会合理说出这句话；不能只写“最多算措辞软”。找不到原话时只能写“未核到”，不能反指提出者乱编。';
@@ -36728,17 +36743,19 @@ function wwMechanicMediumBoard(w){
    警上看退水，警下看警长票；这两种行动就是目标本人已经作出的表态。 */
 function wwMechanicMediumActionSignals(w){
   if(!wwMechanicMediumBoard(w))return [];
-  var a=wwSeerCommitmentLedger(w),votes=wwVoteFactRows(w),out=[],seen={};
+  var a=wwSeerCommitmentLedger(w),votes=wwVoteFactRows(w),rows=wwPublicEventRows(w),out=[],seen={};
   (a.claims||[]).forEach(function(c){
     if(!c||!c.p||c.retractedDay)return;
     (c.checks||[]).forEach(function(x){
       if(!wwSpecificRoleResult(x.result))return;
       var target=wwPlayerByUidTarget(w,Number(x.seq));
       if(!target||target.uid===c.p.uid)return;
+      var source=wwFindCheckRow(rows,c,x),checkDay=Number(x.day)||Number(c.day)||0;
+      if(!source||Number(source.day)!==1||checkDay!==1)return;
       var key=c.p.uid+'|'+target.uid+'|'+Number(x.day||0)+'|'+String(x.result||'');
       if(seen[key])return;seen[key]=1;
       var wasPolice=(w.policeAll||[]).indexOf(target.uid)>=0;
-      var row={claim:c.p,target:target,check:x,result:String(x.result||''),place:wasPolice?'police':'off',status:'pending',action:''};
+      var row={claim:c.p,target:target,check:x,source:source,result:String(x.result||''),place:wasPolice?'police':'off',status:'pending',action:''};
       if(wasPolice){
         var decided=!!(w.policeWaterDone&&w.policeWaterDone[target.uid]);
         if(decided){
@@ -36776,7 +36793,7 @@ function wwMechanicMediumActionCard(w){
       :(x.status==='wrong'?'行动上默认不认（不等于因此就能直接确认任何一方的真实阵营）':'行动表态还没有产生，不能提前替目标认定承认或不承认');
     var action=x.action||(x.place==='police'?'退水决定尚未完成':'警长票尚未产生');
     return '· '+wwTag(x.claim)+' 公开报 '+wwTag(x.target)+'＝【'+x.result+'】；'+
-      (x.place==='police'?'目标是警上玩家':'目标是警下玩家')+'；'+action+' → '+verdict;
+      '来源 '+(x.check&&x.check.ref||'D1竞选')+'；'+(x.place==='police'?'目标是警上玩家':'目标是警下玩家')+'；'+action+' → '+verdict;
   });
   return '【机械狼通灵师 · 精确查验行动表态卡】\n'+
     '· 这张卡是按公开发言和票型自动提取的索引；如果和公开原话冲突，以原话为准，不要盲从程序识别出的目标、身份或发言归属。\n'+
@@ -36784,6 +36801,7 @@ function wwMechanicMediumActionCard(w){
     '· 被报的警下目标把警长票投给报验者＝行动上默认认下；投给其他候选人＝行动上默认不认；弃权不算表态。\n'+
     '· 退水和警长票都是目标本人已经作出的表态，不需要等她轮到自己口头发言。即使她还没开口，也不能说“她没承认/没确认”来无视这个行动。\n'+
     '· 但这只是行动表态，不是身份验证。狼人完全可能在假验后主动退水配合；报验者和目标可能是双狼演戏，机械狼也可能先学到目标身份再“报准”。不能因为目标退水、投对警长票或口头自称某身份，就直接把她洗成高概率好人，也不能单独确认报验者是真通灵。\n'+
+    '· 时效限制：这张卡只适用于D1竞选期间报出的查验。D2及以后才报出的查验，只能看目标在报验之后的口头回应或行动；不能用D1警长票、D1退水评价后一天的新验人。\n'+
     '· 目标参与警长竞选时适用退水规则；目标在警下时适用警长票规则。\n'+
     '· 如果目标是你本人且你属于好人阵营：先回公开原话自己核对，再拿自己的真实底牌比较。确认对方报错了，就不退水，用行动否认错误身份；程序这张卡只是索引，识别错了时以公开原话和你自己的底牌为准。狼人目标仍按自己的竞选策略决定。\n'+
     facts.join('\n');
@@ -36853,6 +36871,8 @@ function wwPublicCheckFactsText(w){
   var kept=out.length>10?out.slice(0,4).concat(out.slice(-6)):out;
   return '【公开查验原话事实卡（从公开发言重新提取，优先于场记摘要和你的旧身份盘）】\n'+kept.join('\n')+
     '\n· 精确职业不能被降级成“好人身份/模糊好身份/宽口”。如果旧身份盘或摘要与本卡冲突，直接改正；每条验人结果都必须保留自己的发言天数和发言编号。'+
+    '\n· 查杀/狼人结果被目标否认是正常反应，不能据此判发验者假，也不能要求发验者解释狼为什么不认查杀。只有具体好人身份在报验后被否认，才形成信息冲突。'+
+    '\n· 行动/票型必须发生在报验之后才能评价这条查验。D1警长票只对应D1竞选时报出的查验，不能拿来评价D2及以后的新验人；报验前的票、发言和退水只能是背景。'+
     '\n· 如果卡片标题引用原话不一致，以原话为准，这条查验作废；不能把计划验人、别人报验或引用别人的结果算到本人名下。'+
     '\n· 普通预言家板只有金水/查杀，被验者说“我是好人/我认金水”只是自述；通灵师板目标认下具体表面职业是精确确认，认下“我是神/好人神职面”也能确认范围，但强度低于精确职业。';
 }
@@ -37907,6 +37927,7 @@ function wwMinorWordingOnly(txt){
 }
 function wwQuestionLacksHardBasis(txt,w){
   var s=String(txt||'');
+  if(/(?:查杀|狼人)/.test(s)&&/(?:不认|不承认|否认|顶回)/.test(s)&&/(?:解释|讲清|为什么|凭什么|没答|没说明)/.test(s))return true;
   if(wwKillNoGoldAttackText(s,w))return true;
   if(wwStyleAccusationOnly(s))return true;
   if(w&&wwPoliceVoteProofIssues(s,w).length)return true;
@@ -39067,6 +39088,7 @@ function wwPublicReasoningBaselineText(w){
   var L=['【证据等级与推理红线（程序核对）】',
     '· 主持人公告和本人私有技能结果才是事实；其他玩家的身份声明、药况、验人、守人和所谓“刀口链”都只是声明。多人复述同一条声明，仍然只有一份证据。',
     '· 收到一条查杀时，先保留三条世界线：①报验者真、目标狼；②报验者假、目标狼（狼查杀狼做身份）；③报验者假、目标好人（狼查杀好人做抗推）。目标表水差只能提高目标狼面，不能单独排除第③条；“目标是狼”不能被写成已经翻牌。',
+    '· 查杀/狼人结果被目标否认是正常且预期的反应。狼会否认，接到假查杀的好人也会否认；因此目标“不认账”不能支持或否定发验者真假，真通灵也没有义务解释狼为什么不承认查杀。只有发验者报出具体好人身份、目标在报验后否认，才形成可讨论冲突。',
     '· 通灵师报“猎人和守卫之一”“神职金水”等范围是正常保护神职的打法，范围本身不是狼点。目标只确认“我是神/好人神职面/我承认这个范围”也算范围内确认，不要求她额外承认具体守卫或猎人；不能因为不是一字不差的具体职业，就写成“核不实”。',
     '· 允许用排除法先过滤公开自报、发言行为和已知神职/民坑，再给出机械狼或狼人候选；例如“8号自称村民、7号更像神职，3号进入机械狼候选”。这类结论必须写成高概率排除，不是主持人翻牌事实。',
     '· 评价改票是否毁掉票局前，先实际计算票数、警长1.5票和已锁票人数；一票没有改变出局结果时，不能写成“她把某人送出去”。',
@@ -39083,6 +39105,7 @@ function wwPublicReasoningBaselineText(w){
   if(wwHushOn())L=['【证据底线】',
     '· 只把主持人公告和私有结果当事实；他人身份、验人、药况、守人和刀口链都只是声明，多人复述仍是一份。',
     '· 查杀保留三条线：真验+目标狼、假验+目标狼、假验+目标好；金水和查杀本身都不证明发验者真假。',
+    '· 查杀/狼人结果被目标否认是正常反应，不能证明发验者真或假；真通灵没有义务解释狼为什么不认查杀。只有具体好人身份在报验后被否认，才形成冲突。',
     '· 银水不证阵营，夜死/被票/被毒不自动翻牌；顺序、上警和措辞完整度也不是身份证据。',
     '· 判断用原话、票型、时间线、技能结果和团队质量；目标死亡不改变验人者真假，对跳下一验优先外置位。'];
   var a=wwSeerCommitmentLedger(w),claims=(a.claims||[]).filter(function(c){return c&&c.p});
@@ -42035,6 +42058,31 @@ function wwMechanicMateInferenceData(p,w){
       }
     });
   });
+  var endorsement=wwBadgeEndorsementInfo(w),recipient=endorsement?wwPlayerByUidTarget(w,endorsement.recipient):null;
+  var giver=endorsement?wwPlayerByUidTarget(w,endorsement.giver):null;
+  if(recipient&&giver&&known[recipient.uid]){
+    var giverClaim=null;
+    claims.some(function(c){
+      if(c&&c.p&&c.p.uid===giver.uid&&!c.retractedDay){giverClaim=c;return true}
+      return false;
+    });
+    if(giverClaim&&known[giver.uid]){
+      if(!knownMedium.some(function(q){return q.uid===giver.uid}))knownMedium.push(giver);
+    }else if(giverClaim){
+      var badgeReason=giverClaim&&giverClaim.p
+        ?(wwTag(giver)+'公开维持通灵/预言身份，却把警徽交给已知小狼'+wwTag(recipient)+
+          '。'+(Number(endorsement.day)>=2?'这是夜里出局后的传徽。':'这次交徽发生在白天。')+
+          '若她是真验人位，就等于把好人分支或强信任交给一个你已确认的小狼；她更可能是未相认的机械狼队友，或另一条假验线。')
+        :'';
+      var badgeHit=byUid[giver.uid];
+      if(!badgeHit)byUid[giver.uid]={p:giver,score:10,evidenceRole:'medium',evidenceDay:Number(endorsement.day)||0,reasons:[badgeReason],badge:true};
+      else{
+        badgeHit.score=Math.max(10,badgeHit.score);
+        if(badgeHit.reasons.indexOf(badgeReason)<0)badgeHit.reasons.push(badgeReason);
+        badgeHit.badge=true;
+      }
+    }
+  }
   var candidates=Object.keys(byUid).map(function(k){return byUid[k]});
   candidates.sort(function(a,b){return b.score-a.score});
   candidates.forEach(function(x){x.level=x.score>=6?'high':'medium'});
@@ -42044,6 +42092,14 @@ function wwMechanicMateInferenceText(p,w){
   var board=w&&wwBoard(w.count,w);
   if(!p||!w||!wwIsWolf(p)||!board||!board.mechanicwolf)return '';
   var d=wwMechanicMateInferenceData(p,w),L=['【机械狼协作卡（只给你看，不读取真实身份）】',wwMechanicWolfRulesText()];
+  var be=wwBadgeEndorsementInfo(w),recipient=be?wwPlayerByUidTarget(w,be.recipient):null,giver=be?wwPlayerByUidTarget(w,be.giver):null;
+  if(recipient&&giver&&(recipient.uid===p.uid||wwWolfMates(p).some(function(q){return q&&q.uid===recipient.uid}))){
+    L.push('· 警徽配合链：'+wwTag(giver)+'是公开跳通灵/预言的人，却把警徽交给'+
+      (recipient.uid===p.uid?'你本人':('你的已知小狼队友 '+wwTag(recipient)))+
+      '。你知道'+(recipient.uid===p.uid?'自己':wwTag(recipient))+'是小狼，所以'+wwTag(giver)+
+      '不可能是一个已经正确验出'+wwTag(recipient)+'阵营、还在正常报验的真验人位。高优先世界线是她就是未相认的机械狼队友，用警徽把'+wwTag(recipient)+'做成好人；至少也必须写假验/做线。'+
+      '不能同时把'+wwTag(giver)+'写成“偏真通灵、机械狼风险低”。若她仍存活，后续夜间不要把这条高优先机械狼线当普通好人刀口。');
+  }
   if(d.knownMedium.length)
     L.push('· 你的已知狼队友 '+d.knownMedium.map(wwTag).join('、')+' 公开自称过通灵师；这条身份线必然是假的。不要因为它也是“通灵师”就忽略另一条更完整的公开验人结果。');
   if(d.candidates.length){
