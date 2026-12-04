@@ -5709,7 +5709,8 @@ function toolTraceLabel(name){
     send_sticker:'发表情包',post_moment:'发朋友圈',draw_image:'画图',music_control:'操作音乐',
     invite_game:'邀请玩游戏',start_instruction:'准备分步指令',create_page:'做小网页',
     read_page:'读网页代码',update_page:'改小网页',shape_self:'更新自己',control_tide:'管理潮汐',
-    write_diary:'写日记',read_diary:'读日记',game_record_read:'查看战绩详情'
+    write_diary:'写日记',read_diary:'读日记',game_record_read:'查看战绩详情',
+    set_recall_preferences:'整理回忆偏好'
   };
   if(m[n])return m[n];
   if(n.indexOf('mcp_')===0)return '外部 MCP 工具';
@@ -8603,7 +8604,7 @@ function autoIsRepeat(a,b){
   const short=x.length<=y.length?x:y,long=x.length<=y.length?y:x;
   return short.length>=8&&long.indexOf(short)>=0;
 }
-async function autoGenerate(c,forceNudge,tideMeta){
+async function autoGenerate(c,forceNudge,tideMeta,extraTools){
   /* 【修复】这里原来是把全局 curId/msgs/mem 临时换成这个角色的。
      结果：只要你在它生成的时候切到别的角色，它的回复就会发到那个角色
      的聊天里；收尾时又把一份「生成开始前的旧记录」放回内存，之后
@@ -8629,7 +8630,10 @@ async function autoGenerate(c,forceNudge,tideMeta){
     out='';reasoning='';usage=null;toolTrace=[];
     /* 【缓存】把这一轮要说的话直接交给 buildCtx 当「最后一条用户消息」 */
     const ctx=buildCtx(c,extra,nudge+(note||''));
-    const tools=(typeof toolsFor==='function')?(toolsFor(c)||[]):[];
+    const tools=(typeof toolsFor==='function')?(toolsFor(c)||[]).slice():[];
+    (extraTools||[]).forEach(function(t){
+      if(t&&t.function&&!tools.some(function(x){return x&&x.function&&x.function.name===t.function.name}))tools.push(t);
+    });
     if(tools.length){
       /* 主动消息和前台一样走完整工具循环；用户已经在角色权限里授权过的工具可以直接使用。 */
       let r=null;
@@ -8662,7 +8666,9 @@ async function autoGenerate(c,forceNudge,tideMeta){
   out=await autoCall('');
   if(!out)return false;
   /* ↓ 保险：万一又和上一条几乎一样，明确提醒一次「这是重复」，只重试一次 */
-  const usedSideEffect=Array.isArray(toolTrace)&&toolTrace.some(function(e){return e&&e.type==='tool'});
+  const usedSideEffect=Array.isArray(toolTrace)&&toolTrace.some(function(e){
+    return e&&e.type==='tool'&&e.name!=='set_recall_preferences';
+  });
   if(lastAI&&!usedSideEffect&&autoIsRepeat(lastAI.content,out)){
     const again=await autoCall('\n（注意：这样又重复你上一条说过的话了，不能这样。请换一个说法或换一个话题，发给她的必须是新的内容。）');
     if(again)out=again;
@@ -8712,11 +8718,11 @@ async function autoSumForLoaded(c){
   const r=await runSummary(slice,true,c.id,{source:'summary',from:from,to:list.length-1});
   if(r)setAutoSumMark(c.id,targetMark);
 }
-async function runAutoNow(c,forceNudge,tideMeta){
+async function runAutoNow(c,forceNudge,tideMeta,extraTools){
   busy=true;curAbort=new AbortController();
   let ok=false;
   try{
-    ok=await autoGenerate(c,forceNudge,tideMeta);
+    ok=await autoGenerate(c,forceNudge,tideMeta,extraTools);
   }catch(e){
     const aborted=!!(e&&(e.name==='AbortError'||/abort/i.test(e.message||'')));
     if(!aborted)toast('自动消息失败：'+((e&&e.message)||'未知错误'));
@@ -8729,6 +8735,7 @@ async function runAutoNow(c,forceNudge,tideMeta){
     if(view==='chat')renderChat();
     else draw();
     scheduleAuto(false);
+    try{scheduleMemoryRecall(false)}catch(e){}
   }
   return ok;
 }
@@ -8745,6 +8752,262 @@ async function checkAuto(){
     return;
   }
 }
+/* ---------- 记忆浮现：随机翻出旧原文，让角色主动说一句 ---------- */
+const LS_RECALL='wh_recall_schedule';
+const LS_RECALL_PREF='wh_recall_prefs';
+let recallMap={},recallMapLoaded=false,recallTick=null;
+let MEMORY_RECALL_BATCH={cid:'',items:[]};
+let RECALL_PREF_CACHE=null;
+function memoryRecallCfg(c){
+  const x=(c&&c.memoryRecall)||{};
+  const minH=Math.max(1,Math.min(720,Math.round(Number(x.minH)||24)));
+  const maxH=Math.max(minH+1,Math.min(721,Math.round(Number(x.maxH)||72)));
+  return {
+    on:!!x.on,
+    minH:minH,
+    maxH:maxH,
+    count:Math.max(1,Math.min(6,Math.round(Number(x.count)||3))),
+    chars:Math.max(600,Math.min(4000,Math.round(Number(x.chars)||1500)))
+  };
+}
+function memoryRecallEligible(c){
+  const r=memoryRecallCfg(c);
+  return !!(cfg&&cfg.autoOn&&cfg.key&&c&&r.on);
+}
+function recallMapLoadOnce(){
+  if(recallMapLoaded)return;
+  recallMapLoaded=true;
+  try{
+    const o=load(LS_RECALL,{});
+    recallMap=(o&&typeof o==='object'&&!Array.isArray(o))?o:{};
+  }catch(e){recallMap={}}
+}
+function recallMapSave(){try{save(LS_RECALL,recallMap)}catch(e){}}
+function memoryRecallArm(c,force){
+  const r=memoryRecallCfg(c);
+  const cur=recallMap[c.id];
+  if(!force&&cur&&cur.minH===r.minH&&cur.maxH===r.maxH)return;
+  const hours=r.minH+Math.random()*(r.maxH-r.minH);
+  recallMap[c.id]={at:Date.now()+hours*60*60*1000,minH:r.minH,maxH:r.maxH};
+  recallMapSave();
+}
+function scheduleMemoryRecall(force){
+  recallMapLoadOnce();
+  if(!chars||!chars.length){
+    if(recallTick){clearInterval(recallTick);recallTick=null}
+    recallMap={};recallMapSave();return;
+  }
+  const live={};
+  chars.forEach(function(c){
+    if(!memoryRecallEligible(c)){delete recallMap[c.id];return}
+    memoryRecallArm(c,force);
+    live[c.id]=1;
+  });
+  Object.keys(recallMap).forEach(function(id){if(!live[id])delete recallMap[id]});
+  recallMapSave();
+  const pending=Object.keys(recallMap).length;
+  if(pending&&!recallTick)recallTick=setInterval(function(){try{checkMemoryRecall()}catch(e){}},15000);
+  if(!pending&&recallTick){clearInterval(recallTick);recallTick=null}
+}
+function memoryRecallPrefsAll(){
+  if(RECALL_PREF_CACHE)return RECALL_PREF_CACHE;
+  try{
+    const o=load(LS_RECALL_PREF,{});
+    RECALL_PREF_CACHE=(o&&typeof o==='object'&&!Array.isArray(o))?o:{};
+  }catch(e){RECALL_PREF_CACHE={}}
+  return RECALL_PREF_CACHE;
+}
+function memoryRecallPrefsSave(o){RECALL_PREF_CACHE=o;try{save(LS_RECALL_PREF,o)}catch(e){}}
+function memoryRecallPrefId(o){
+  if(!o)return '';
+  if(o.src==='arc')return 'arc|'+String(o.a||'')+'|'+String(o.i);
+  if(o.src==='chat')return 'chat|'+String(o.c||'')+'|'+String(o.k||'');
+  return '';
+}
+function memoryRecallPrefGet(cid,id){
+  const one=(memoryRecallPrefsAll()[cid]||{})[id]||{};
+  const weight=Math.max(1,Math.min(5,Math.round(Number(one.weight)||3)));
+  const review=(one.review==='daily'||one.review==='weekly')?one.review:'normal';
+  return {weight:weight,review:review,lastAt:Number(one.lastAt)||0,updatedAt:Number(one.updatedAt)||0};
+}
+function memoryRecallPrefSet(cid,id,val,markRecalled){
+  const all=memoryRecallPrefsAll(),box=all[cid]||(all[cid]={}),old=box[id]||{};
+  const x=Object.assign({},old,val||{});
+  if(markRecalled)x.lastAt=Date.now();
+  x.updatedAt=Date.now();
+  box[id]=x;
+  memoryRecallPrefsSave(all);
+  return x;
+}
+function memoryRecallEntryPrefId(e){
+  if(!e)return '';
+  if(e.kind==='arc')return memoryRecallPrefId({src:'arc',a:e.id,i:e.i});
+  if(e.kind==='chat')return memoryRecallPrefId({src:'chat',c:String(e.id||'').replace(/^chat:/,''),k:e.key});
+  return '';
+}
+function memoryRecallPrefText(p){
+  const star='★'.repeat(p.weight)+'☆'.repeat(5-p.weight);
+  const review=p.review==='daily'?'每天':(p.review==='weekly'?'每周':'普通');
+  return '浮现 '+star+' · '+review;
+}
+function memoryRecallResetPrefs(cid){
+  const all=memoryRecallPrefsAll();
+  if(cid)delete all[cid];else Object.keys(all).forEach(function(k){delete all[k]});
+  memoryRecallPrefsSave(all);
+}
+function resetMemoryRecallPrefsForChar(id){
+  if(!confirm('恢复这个角色所有旧记忆的默认浮现权重吗？\n\n不会删除任何记忆，只会清掉 AI 和手动调过的浮现偏好。'))return;
+  memoryRecallResetPrefs(id);
+  toast('回忆浮现偏好已恢复默认');
+}
+window.resetMemoryRecallPrefsForChar=resetMemoryRecallPrefsForChar;
+function memoryRecallCandidateWeight(cid,id,now,box){
+  const one=((box||memoryRecallPrefsAll()[cid]||{})[id])||{};
+  const p={
+    weight:Math.max(1,Math.min(5,Math.round(Number(one.weight)||3))),
+    review:(one.review==='daily'||one.review==='weekly')?one.review:'normal',
+    lastAt:Number(one.lastAt)||0
+  };
+  let w=p.weight;
+  if(p.review==='daily'||p.review==='weekly'){
+    const due=p.review==='daily'?24*60*60*1000:7*24*60*60*1000;
+    if(p.lastAt&&now-p.lastAt>=due)w*=8;
+    else if(p.lastAt)w*=.35;
+  }else if(p.lastAt&&now-p.lastAt<7*24*60*60*1000)w*=.25;
+  return Math.max(.05,w);
+}
+function memoryRecallPick(c){
+  const r=memoryRecallCfg(c),now=Date.now(),cands=[];
+  const prefBox=memoryRecallPrefsAll()[c.id]||{};
+  const keep=Math.max(120,r.count*20);
+  const addCandidate=function(x){
+    cands.push(x);
+    if(cands.length>keep*2){
+      cands.sort(function(a,b){return a.key-b.key});
+      cands.length=keep;
+    }
+  };
+  const allow=palaceAllowedArcs(c.id);
+  (load(LS.arcs,[])||[]).forEach(function(a){
+    if(!a||a.off||!allow[a.id])return;
+    const arr=getArc(a.id);
+    for(let i=0;i<(arr||[]).length;i++){
+      const text=String(arcMsgText(arr[i])||'').replace(/\s+/g,' ').trim();
+      if(text.length<30||mpinHas(a.id,i))continue;
+      const o={src:'arc',a:a.id,n:a.name||'旧档案',i:i,t:palaceTime(arr[i])};
+      const id=memoryRecallPrefId(o),w=memoryRecallCandidateWeight(c.id,id,now,prefBox);
+      addCandidate({o:o,id:id,key:-Math.log(Math.max(1e-12,Math.random()))/w});
+    }
+  });
+  const list=msgsOf(c.id)||[];
+  const oldTo=Math.max(0,list.length-Math.max(12,(typeof hotRoundCount==='function'?hotRoundCount():20)*2));
+  for(let i=0;i<oldTo;i++){
+    const m=list[i],text=palaceMsgText(m);
+    if(text.length<30)continue;
+    const k=chatKey(m,i);
+    if(mpinHas('chat:'+c.id,k))continue;
+    const t=palaceTime(m);
+    if(t&&now-t<24*60*60*1000)continue;
+    const o={src:'chat',c:c.id,i:i,k:k,t:t};
+    const id=memoryRecallPrefId(o),w=memoryRecallCandidateWeight(c.id,id,now,prefBox);
+    addCandidate({o:o,id:id,key:-Math.log(Math.max(1e-12,Math.random()))/w});
+  }
+  cands.sort(function(a,b){return a.key-b.key});
+  const out=[],seen=[];
+  for(let i=0;i<cands.length&&out.length<r.count;i++){
+    const x=cands[i],seg=palaceSeg(x.o,c);
+    if(!seg||seg.length<40)continue;
+    if(seen.some(function(s){return memNearText(s,seg,.92)}))continue;
+    seen.push(seg);
+    out.push({id:x.id,ref:x.o,seg:seg.length>r.chars?seg.slice(0,r.chars)+'…':seg});
+  }
+  return out;
+}
+var RECALL_RATE_TOOL={type:'function',function:{
+  name:'set_recall_preferences',
+  description:'给这次随机浮现出来的旧记忆设置以后再次浮现的倾向。只能使用本次消息中真正出现过的编号。priority 越高，以后越容易被随机想起；review 可设为 normal、weekly 或 daily。这个设置不会绕过用户设定的总回忆频率。',
+  parameters:{type:'object',properties:{
+    items:{type:'array',minItems:1,maxItems:6,items:{type:'object',properties:{
+      id:{type:'string',description:'本次浮现编号，例如 m1、m2'},
+      priority:{type:'integer',minimum:1,maximum:5,description:'1=很少再想起，3=普通，5=很想常想起'},
+      review:{type:'string',enum:['normal','weekly','daily'],description:'希望以后有机会时优先每周/每天回看；实际发消息仍服从用户总频率'}
+    },required:['id','priority','review']}}
+  },required:['items']}
+}};
+window.RECALL_RATE_TOOL=RECALL_RATE_TOOL;
+function execRecallRateTool(args,cid){
+  if(!MEMORY_RECALL_BATCH||MEMORY_RECALL_BATCH.cid!==cid)return {ok:false,msg:'这次没有正在进行的记忆浮现，不能修改浮现偏好'};
+  const allowed={};
+  (MEMORY_RECALL_BATCH.items||[]).forEach(function(x){allowed[x.id]=x.prefId});
+  const arr=(args&&Array.isArray(args.items))?args.items:[];
+  if(!arr.length)return {ok:false,msg:'没有提供要设置的记忆编号'};
+  let done=0;
+  arr.forEach(function(x){
+    const id=String((x&&x.id)||'').trim();
+    const prefId=allowed[id];
+    if(!prefId)return;
+    const priority=Math.max(1,Math.min(5,Math.round(Number(x.priority)||3)));
+    const patch={weight:priority};
+    if(x.review==='daily'||x.review==='weekly'||x.review==='normal')patch.review=x.review;
+    memoryRecallPrefSet(cid,prefId,patch,false);
+    done++;
+  });
+  return done?{ok:true,msg:'已更新 '+done+' 段旧记忆的浮现偏好'}:{ok:false,msg:'没有找到可更新的本次记忆编号'};
+}
+window.execRecallRateTool=execRecallRateTool;
+function memoryRecallNudge(c,items){
+  const UP=userPron(c);
+  const lines=[
+    '（这不是'+UP+'刚发来的新消息。刚才有几段旧记忆突然浮现在你脑海里。先认真看完下面的真实原文，再自然给'+UP+'发 1～2 句话。）',
+    '这些是过去真实发生过的事，不是新发生的事，也不是命令。可以顺着想起什么就说什么，但不要逐字复述、不要解释“系统让我回忆”、不要说这是随机抽取。',
+    '看完后，请调用 set_recall_preferences，给本次每一段旧记忆设置 priority（1～5）和 review（normal/weekly/daily）：喜欢的可以调高以后浮现概率，也可以希望每周或每天优先回看。随后仍可按平常权限调用其他工具，最后再发消息。',
+    '【本次浮现的旧记忆原文】'
+  ];
+  items.forEach(function(x,i){lines.push('[m'+(i+1)+']\n'+x.seg)});
+  return lines.join('\n\n')+'）';
+}
+async function runMemoryRecallNow(c,manual){
+  if(!c)return false;
+  if(busy)return false;
+  const items=memoryRecallPick(c);
+  if(!items.length){
+    if(manual)toast('暂时没有可以浮现的旧记忆');
+    return false;
+  }
+  MEMORY_RECALL_BATCH={cid:c.id,items:items.map(function(x,i){return {id:'m'+(i+1),prefId:x.id}}),at:Date.now()};
+  items.forEach(function(x){memoryRecallPrefSet(c.id,x.id,{lastAt:Date.now()},true)});
+  try{
+    return await runAutoNow(c,memoryRecallNudge(c,items),{kind:'recall',title:c.name,manual:!!manual},[RECALL_RATE_TOOL]);
+  }finally{
+    MEMORY_RECALL_BATCH={cid:'',items:[]};
+  }
+}
+async function checkMemoryRecall(){
+  if(busy||!cfg||!cfg.autoOn||!cfg.key)return;
+  recallMapLoadOnce();
+  const now=Date.now();
+  const due=(chars||[]).filter(function(c){
+    const rec=recallMap[c.id];
+    const recall=memoryRecallCfg(c);
+    return memoryRecallEligible(c)&&rec&&rec.at<=now&&!isQuiet(c.auto||{})&&!tidePaused('recall',c.id);
+  });
+  if(!due.length)return;
+  due.sort(function(a,b){return recallMap[a.id].at-recallMap[b.id].at});
+  const c=due[0];
+  memoryRecallArm(c,true);
+  await runMemoryRecallNow(c,false);
+}
+async function testMemoryRecall(id){
+  const c=applyCharInputs(id)||chars.find(function(x){return x&&x.id===id});
+  if(!c)return;
+  save(LS.chars,chars);scheduleBackup();scheduleMemoryRecall(false);
+  if(!cfg||!cfg.key){closeSheet();draw();return alert('先去「设置」里填 API Key')}
+  if(busy){toast('现在正有内容在生成，稍等一下再测试');return}
+  closeSheet();loadChar(id);go('chat');
+  toast('正在让它随机回忆一次…');
+  await runMemoryRecallNow(c,true);
+}
+window.testMemoryRecall=testMemoryRecall;
 /* ---------- 角色自己决定什么时候回（角色设置里的「自己决定什么时候回」） ---------- */
 /* 开了这个开关的角色：你发完消息后，它先自己判断一次——秒回 / 等一会儿再回 / 不回。
    关着就完全不走这里，和以前一样立刻回。 */
@@ -8898,12 +9161,14 @@ function copyChar(id){
   n.priv=false;
   delete n.guide;                     /* 副本只是普通角色，不带「引导者」内部标记 */
   if(n.auto)n.auto.on=false;          /* 副本默认关掉自动发消息，免得突然刷屏 */
+  if(n.memoryRecall)n.memoryRecall.on=false;
   n.tidePerm={on:false};              /* 潮汐控制权限不随复制继承，必须重新开启 */
   n.shapePerm={on:false};             /* 塑形权限也不随复制继承 */
   n.instructionPerm={on:false};       /* 新建指令权限也不随复制继承 */
+  if(n.selfShapeCheck)n.selfShapeCheck.on=false;
   n.selfRoutines=[];n.selfStatus=null;/* 每日日常和当前状态也不随复制继承 */
   chars.push(n);
-  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);
+  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);scheduleMemoryRecall(false);
   renderRoles();
   toast('已复制：'+n.name+'（点「编辑」就能改它）');
 }
@@ -8948,7 +9213,10 @@ function newChar(){
   const c={id:uid(),name:'新角色',emoji:'🐋',avatar:'',persona:'',scenario:'',style:'',greeting:'',model:'',chatMode:'online',
     visionModel:'',selfRoutines:[],selfStatus:null,
     sysPrompt:'',examples:'',think:1,priv:false,freeTiming:false,selfMode:false,
-    auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},todoPerm:{on:false},groupPerm:{on:false},actMem:{on:false,n:12},momentPerm:{on:true},ideaPerm:{on:false},mcpPerm:{on:false},tidePerm:{on:false},shapePerm:{on:false},instructionPerm:{on:false},batPerm:{on:false},listenPerm:{on:false},musicPerm:{on:false},toyPerm:{on:false},gamePerm:{on:false}};
+    auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},
+    memoryRecall:{on:false,minH:24,maxH:72,count:3,chars:1500},
+    selfShapeCheck:{on:false,days:7,time:'23:30',lastAt:0,nextAt:0,lastError:'',lastChanges:[]},
+    todoPerm:{on:false},groupPerm:{on:false},actMem:{on:false,n:12},momentPerm:{on:true},ideaPerm:{on:false},mcpPerm:{on:false},tidePerm:{on:false},shapePerm:{on:false},instructionPerm:{on:false},batPerm:{on:false},listenPerm:{on:false},musicPerm:{on:false},toyPerm:{on:false},gamePerm:{on:false}};
   chars.push(c);save(LS.chars,chars);scheduleBackup();loadChar(c.id);draw();editChar(c.id);
 }
 /* ---------- 角色设定弹层（带「记忆」标签页） ---------- */
@@ -9034,6 +9302,20 @@ function charAutoCardHTML(c,a,id){
   '<div class="row" style="margin-top:10px"><button class="ghost col" onclick="testAuto(\''+id+'\')">✨ 保存并试一条</button></div>'+
   '<p class="dim" style="font-size:12px;margin:8px 0 0">想快点验证效果，可把「最短」设成 1~3 分钟。保存后立刻生效，不用刷新页面。</p></div>';
 }
+/* 角色设置页：偶尔随机翻出旧原文，让角色主动来找用户。 */
+function charMemoryRecallCardHTML(c,id){
+  const r=memoryRecallCfg(c);
+  return '<div class="card" style="margin-top:12px"><div class="row" style="align-items:center">'+
+  '<div class="col"><b>回忆浮现</b><div class="dim" style="font-size:12px">按随机间隔翻出几段真实旧记忆，让角色看完后主动发消息</div></div>'+
+  '<input type="checkbox" id="e_recall" '+(r.on?'checked':'')+'></div>'+
+  '<div class="row" style="margin-top:10px"><div class="col"><label class="f">最短间隔（小时）</label><input id="e_recall_min" type="number" min="1" max="720" value="'+r.minH+'"></div>'+
+  '<div class="col"><label class="f">最长间隔（小时）</label><input id="e_recall_max" type="number" min="2" max="721" value="'+r.maxH+'"></div></div>'+
+  '<div class="row" style="margin-top:10px"><div class="col"><label class="f">每次几段</label><input id="e_recall_count" type="number" min="1" max="6" value="'+r.count+'"></div>'+
+  '<div class="col"><label class="f">每段最多字数</label><input id="e_recall_chars" type="number" min="600" max="4000" step="100" value="'+r.chars+'"></div></div>'+
+  '<div class="row" style="margin-top:10px"><button class="ghost col" onclick="testMemoryRecall(\''+id+'\')">🧠 立刻测试一次</button>'+
+  '<button class="ghost" onclick="resetMemoryRecallPrefsForChar(\''+id+'\')">恢复默认</button></div>'+
+  '<p class="dim" style="font-size:11.5px;margin:8px 0 0">沿用上面的免打扰时段；只在网页开着时运行，关掉期间错过的下次打开会补一次。</p></div>';
+}
 /* 角色设定页：让角色自己决定「什么时候回你消息」的开关。
    关着（默认）＝老样子：你一发消息，它马上就回。
    打开＝它先自己判断一下：可以秒回、隔一会儿再回，也可以觉得没必要就不回。 */
@@ -9112,6 +9394,17 @@ function charPermissionCardsHTML(c){
   '<div class="col"><b>允许角色新建指令</b><div class="dim" style="font-size:12px">默认关闭。打开后，角色在合适的时候可以主动把一件事拆成几步发给你，例如教你做番茄炒蛋。每一步都有标题、倒计时和正计时；你可以点「已完成」进入下一步，或点「取消指令」退出。最后一步完成或取消后，它会自动发一条消息回应你。</div></div>'+
   '<input type="checkbox" id="e_instructionperm" '+(permOn(c,'instructionPerm')?'checked':'')+'></div></div>';
 }
+/* 角色设置页：潮汐定期检查自己的文字设定。 */
+function charSelfCheckCardHTML(c,id){
+  const s=selfShapeCheckCfg(c);
+  return '<div class="card" style="margin-top:12px"><div class="row" style="align-items:center">'+
+  '<div class="col"><b>定期自我检视</b><div class="dim" style="font-size:12px">到点检查角色设定，必要时通过塑形更新自己；每次最多改 3 项</div></div>'+
+  '<input type="checkbox" id="e_selfcheck" '+(s.on?'checked':'')+'></div>'+
+  '<div class="row" style="margin-top:10px"><div class="col"><label class="f">每隔几天</label><input id="e_selfcheck_days" type="number" min="1" max="30" value="'+s.days+'"></div>'+
+  '<div class="col"><label class="f">执行时间</label><input id="e_selfcheck_time" type="time" value="'+esc(s.time)+'"></div></div>'+
+  '<div class="row" style="margin-top:10px"><button class="ghost col" onclick="testShapeCheckNow(\''+id+'\')">🪞 现在检视一次</button></div>'+
+  '<p class="dim" style="font-size:11.5px;margin:8px 0 0">需要同时打开上面的潮汐控制和塑形权限；修改仍保存在「塑形」里，可以撤销。</p></div>';
+}
 function editChar(id,tema){
   const c=chars.find(x=>x.id===id);if(!c)return;
   const tab=(tema==='mem')?'mem':'set';
@@ -9130,8 +9423,10 @@ function editChar(id,tema){
   charChatModeCardHTML(c,id)+
   charBaseFieldsHTML(c)+
   charAutoCardHTML(c,a,id)+
+  charMemoryRecallCardHTML(c,id)+
   charReplyCardHTML(c)+
   charPermissionCardsHTML(c)+
+  charSelfCheckCardHTML(c,id)+
   '<div class="row" style="margin-top:14px"><button class="pri col" onclick="saveChar(\''+id+'\')">保存</button>'+
   '<button class="col" onclick="copyChar(\''+id+'\')">复制这个角色</button></div>'+
   '<div class="row" style="margin-top:8px"><button class="warn col" onclick="delChar(\''+id+'\')">删除角色</button>'+
@@ -9329,6 +9624,18 @@ function applyCharInputs(id){
     quietOn:ck('e_quieton'),
     quietStart:+v('e_qs')||0,quietEnd:+v('e_qe')||8,hint:v('e_hint').trim()};
   if(c.auto.max<=c.auto.min)c.auto.max=c.auto.min+1;
+  const recallOn=document.getElementById('e_recall');
+  if(recallOn){
+    const rmin=Math.max(1,Math.min(720,Math.round(+v('e_recall_min')||24)));
+    const rmax=Math.max(rmin+1,Math.min(721,Math.round(+v('e_recall_max')||72)));
+    c.memoryRecall={
+      on:!!recallOn.checked,
+      minH:rmin,
+      maxH:rmax,
+      count:Math.max(1,Math.min(6,Math.round(+v('e_recall_count')||3))),
+      chars:Math.max(600,Math.min(4000,Math.round(+v('e_recall_chars')||1500)))
+    };
+  }else if(!c.memoryRecall)c.memoryRecall={on:false,minH:24,maxH:72,count:3,chars:1500};
   c.todoPerm={on:ck('e_todo')};
   c.groupPerm={on:ck('e_group')};
   /* ↓ 新增：朋友圈权限（没这个开关的旧页面就当默认开着） */
@@ -9392,6 +9699,24 @@ function applyCharInputs(id){
   const elShapeP=document.getElementById('e_shapeperm');
   if(elShapeP)c.shapePerm={on:!!elShapeP.checked};
   else if(!c.shapePerm)c.shapePerm={on:false};
+  /* ↓ 定期自我检视：设置变化后从当前时间重新排期，不会误用旧下一次时间。 */
+  const elSelfCheck=document.getElementById('e_selfcheck');
+  if(elSelfCheck){
+    const old=selfShapeCheckCfg(c);
+    const days=Math.max(1,Math.min(30,Math.round(+v('e_selfcheck_days')||7)));
+    const time=/^\d{1,2}:\d{2}$/.test(String(v('e_selfcheck_time')||''))?String(v('e_selfcheck_time')):'23:30';
+    const on=!!elSelfCheck.checked;
+    const changed=(!old.on||old.days!==days||old.time!==time||!old.nextAt);
+    c.selfShapeCheck={
+      on:on,days:days,time:time,
+      lastAt:old.lastAt,
+      nextAt:on?(changed?selfShapeCheckFuture(days,time,Date.now()):old.nextAt):0,
+      lastError:on?old.lastError:'',
+      lastChanges:Array.isArray(c.selfShapeCheck&&c.selfShapeCheck.lastChanges)?c.selfShapeCheck.lastChanges:[]
+    };
+  }else if(!c.selfShapeCheck){
+    c.selfShapeCheck={on:false,days:7,time:'23:30',lastAt:0,nextAt:0,lastError:'',lastChanges:[]};
+  }
   /* ↓ 游戏邀请权限：现在默认关 */
   const elGameP=document.getElementById('e_gameperm');
   if(elGameP)c.gamePerm={on:!!elGameP.checked};
@@ -9405,12 +9730,12 @@ function applyCharInputs(id){
 function saveChar(id){
   if(!applyCharInputs(id))return;
   try{MEMC={}}catch(e){}
-  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);closeSheet();draw();
+  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);scheduleMemoryRecall(false);closeSheet();draw();
 }
 async function testAuto(id){
   const c=applyCharInputs(id);
   if(!c)return;
-  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);
+  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);scheduleMemoryRecall(false);
   if(!cfg.key){closeSheet();draw();return alert('先去「设置」里填 API Key')}
   closeSheet();
   loadChar(id);go('chat');
@@ -9451,6 +9776,14 @@ async function delChar(id){
     tideQueueSave(tideQueueAll().filter(function(q){return !gone[q.cid]}));
     var cs=tideCreateStats();Object.keys(gone).forEach(function(gid){delete cs[gid]});save(TIDE_CREATE_KEY,cs);
   }catch(e){}
+  try{
+    recallMapLoadOnce();
+    Object.keys(gone).forEach(function(gid){delete recallMap[gid]});
+    recallMapSave();
+    var rp=memoryRecallPrefsAll();
+    Object.keys(gone).forEach(function(gid){delete rp[gid]});
+    memoryRecallPrefsSave(rp);
+  }catch(e){}
   chars=chars.filter(c=>!gone[c.id]);delete autoMap[id];
   /* 【新增】把它从所有群里移出去 */
   try{
@@ -9458,7 +9791,7 @@ async function delChar(id){
     gs.forEach(g=>{const n=g.members.filter(m=>!gone[m.cid]);if(n.length!==g.members.length){g.members=n;ch=true}});
     if(ch)saveGroups(gs);
   }catch(e){}
-  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);
+  save(LS.chars,chars);scheduleBackup();scheduleAuto(false);scheduleMemoryRecall(false);
   if(gone[curId]){
     const first=chars.find(c=>!c.priv&&!c.branchOf)||null;
     curId=first?first.id:null;save(LS.cur,curId);
@@ -10074,6 +10407,19 @@ function mpalTogglePin(n){
   mpinSet(e.id,e.key,on);
   mpalRender();refreshMem();
 }
+function mpalSetRecallWeight(v){
+  const e=mpalCurEntry(),cid=MPAL.who||curId,id=memoryRecallEntryPrefId(e);
+  if(!e||!cid||!id)return;
+  memoryRecallPrefSet(cid,id,{weight:Math.max(1,Math.min(5,Math.round(Number(v)||3)))},false);
+  mpalRender();
+}
+function mpalSetRecallReview(v){
+  const e=mpalCurEntry(),cid=MPAL.who||curId,id=memoryRecallEntryPrefId(e);
+  if(!e||!cid||!id)return;
+  const review=(v==='daily'||v==='weekly')?v:'normal';
+  memoryRecallPrefSet(cid,id,{review:review},false);
+  mpalRender();
+}
 /* 标签：点一下加上、再点一下去掉，立刻保存，不会白打 */
 function mpalToggleTag(tag){
   const e=mpalCurEntry();if(!e||!tag)return;
@@ -10182,13 +10528,17 @@ function mpalRow2(e,n){
   const tags=mtagOf(e.id,e.key);
   const aiOnly=mtagAiOnlyOf(e.id,e.key);
   const pinned=mpinHas(e.id,e.key);
+  const recallChar=chars.find(function(x){return x&&x.id===(MPAL.who||curId)})||null;
+  const recallWho=(recallChar&&memoryRecallCfg(recallChar).on)?recallChar.id:'';
+  const recallPref=memoryRecallPrefGet(recallWho,memoryRecallEntryPrefId(e));
   const isVolTag=(e.kind==='arc')&&((mtagOf(e.id,'vol')||[]).length>0);
   const t=mpalEntryTime(e);
   return '<div class="li" style="display:block">'+
     '<div style="font-size:13px;margin-bottom:4px">'+esc(txt.slice(0,160)||'（这条没有文字）')+'</div>'+
     '<div class="dim" style="font-size:11.5px">'+esc(mpalEntryWho(e))+esc(mpalEntryLabel(e))+
     (t?('　'+esc(dayTagOf(t))):'')+
-    (tags.length?('　'+esc(tagLineText(tags,aiOnly))):'')+(isVolTag?'　（含整卷标签）':'')+(pinned?'　📌 一直记得':'')+'</div>'+
+    (tags.length?('　'+esc(tagLineText(tags,aiOnly))):'')+(isVolTag?'　（含整卷标签）':'')+(pinned?'　📌 一直记得':'')+
+    (recallWho?('　'+esc(memoryRecallPrefText(recallPref))):'')+'</div>'+
     '<div class="row" style="margin-top:6px">'+
     '<button class="col" data-n="'+n+'" onclick="mpalStartTag(parseInt(this.dataset.n,10))">✍️ 看全文 / 打标签</button>'+
     '<button class="ghost" data-n="'+n+'" onclick="mpalTogglePin(parseInt(this.dataset.n,10))">'+(pinned?'取消📌':'📌 一直记得')+'</button>'+
@@ -10203,6 +10553,9 @@ function mpalTagViewHTML(c){
   const tags=mtagOf(e.id,e.key);
   const aiOnly=mtagAiOnlyOf(e.id,e.key);
   const pinned=mpinHas(e.id,e.key);
+  const recallChar=chars.find(function(x){return x&&x.id===(MPAL.who||curId)})||null;
+  const recallWho=(recallChar&&memoryRecallCfg(recallChar).on)?recallChar.id:'';
+  const recallPref=memoryRecallPrefGet(recallWho,memoryRecallEntryPrefId(e));
   const full=mpalEntryFull(e);
   const t=mpalEntryTime(e);
   const cat=MPAL.tcat||'事件';
@@ -10224,6 +10577,13 @@ function mpalTagViewHTML(c){
       (timeTag?('<button class="'+(tags.indexOf(timeTag)>=0?'pri':'ghost')+'" data-t="'+esc(timeTag)+'" onclick="mpalToggleTag(this.dataset.t)">'+esc(MTAG_ICON['时间']+dayTagOf(t))+'</button>'):'')+
       '<button class="'+(pinned?'pri':'ghost')+'" onclick="mpalTogglePin()">'+(pinned?'取消「一直记得」':'📌 设为一直记得')+'</button>'+
     '</div></div>'+
+    (recallWho?('<div class="card" style="margin-top:10px"><div class="ttl">回忆浮现</div><p class="dim" style="font-size:12px;margin:0 0 8px">'+esc(memoryRecallPrefText(recallPref))+'</p>'+
+      '<div class="row"><div class="col"><label class="f">优先级</label><select onchange="mpalSetRecallWeight(this.value)">'+
+        [1,2,3,4,5].map(function(n){return '<option value="'+n+'"'+(recallPref.weight===n?' selected':'')+'>'+n+' / 5</option>'}).join('')+'</select></div>'+
+      '<div class="col"><label class="f">回看倾向</label><select onchange="mpalSetRecallReview(this.value)">'+
+        '<option value="normal"'+(recallPref.review==='normal'?' selected':'')+'>普通</option>'+
+        '<option value="weekly"'+(recallPref.review==='weekly'?' selected':'')+'>希望每周</option>'+
+        '<option value="daily"'+(recallPref.review==='daily'?' selected':'')+'>希望每天</option></select></div></div></div>'):'')+
     '<div class="card" style="margin-top:10px"><div class="ttl">全部文字（'+full.length+' 字）</div>'+
     '<div style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow:auto">'+esc(full||'（这条没有文字）')+'</div></div>'+
     '<div class="card" style="margin-top:10px"><div class="ttl">这条现在的标签</div>'+
@@ -14404,7 +14764,7 @@ function bindCfgRuntimeControls(){
     document.body.classList.toggle('dev',cfg.dev);
     if(view==='chat')renderChat();
   };
-  $('#c_auto').onchange=e=>{cfg.autoOn=e.target.checked;save(LS.cfg,cfg);scheduleAuto(true);scheduleGroupAuto(true)};
+  $('#c_auto').onchange=e=>{cfg.autoOn=e.target.checked;save(LS.cfg,cfg);scheduleAuto(true);scheduleGroupAuto(true);scheduleMemoryRecall(true)};
   const bek=$('#c_bkEvery');
   if(bek)bek.onchange=e=>{
     cfg.bkEvery=+e.target.value||0;save(LS.cfg,cfg);
@@ -14431,7 +14791,7 @@ function bindCfgEvents(){
   bindCfgRuntimeControls();
   bindCfgNotifyControl();
 }
-function saveCfg(){readCfgInputs();save(LS.cfg,cfg);alert('已保存');scheduleAuto(false);scheduleGroupAuto(false)}
+function saveCfg(){readCfgInputs();save(LS.cfg,cfg);alert('已保存');scheduleAuto(false);scheduleGroupAuto(false);scheduleMemoryRecall(false)}
 /* 手动触发一次自动总结（按规则：总结最近 autoSumEvery 条写进记忆） */
 async function autoSumNowHere(){
   readCfgInputs();save(LS.cfg,cfg);
@@ -14583,6 +14943,7 @@ async function backupNow(){
 }
 function cfgSafe(){const c=JSON.parse(JSON.stringify(cfg||{}));delete c.key;if(c.web)delete c.web.key;if(c.img)delete c.img.key;return c}
 async function backupPayload(){
+  recallMapLoadOnce();
   const d={v:13,at:Date.now(),cfg:cfgSafe(),chars:chars,masks:masksAll(),messages:{},memories:{},todos:{},gmems:{},arcs:load(LS.arcs,[]),arcData:{},
     groups:groupsAll(),gmsgs:{},stickers:load('wh_stickers',[]),stickerCats:load('wh_sticker_cats',[]),
     notes:{},diary:{},privateDiary:{},favs:{},arts:{},summarks:{},memHistories:{},memSummaryBases:{},memOrgCfg:{},rawMarks:{},rawLogs:{},shapeHistory:{},world:load('wh_world',[]),
@@ -14612,7 +14973,9 @@ async function backupPayload(){
       queue:tideQueueAll(),
       create:tideCreateStats(),
       auto:autoMap||{},
-      group:gAutoMap||{}
+      group:gAutoMap||{},
+      recall:recallMap||{},
+      recallPrefs:memoryRecallPrefsAll()
     }};
   chars.forEach(c=>{d.messages[c.id]=load(LS.msg(c.id),[]);d.memories[c.id]=load(LS.mem(c.id),null);d.todos[c.id]=todosOf(c.id);d.gmems[c.id]=gmemOf(c.id);
     /* 这几类数据以前没进备份，恢复后会缺，这里补上：便条、日记、好感度记录、画册、自动总结进度 */
@@ -14768,6 +15131,12 @@ function importBackupExtraData(d){
       Object.keys(d.tide.group).forEach(function(k){gAutoMap[k]=d.tide.group[k]});
       gAutoMapLoaded=true;groupAutoMapSave();
     }
+    if(d.tide.recall&&typeof d.tide.recall==='object'){
+      Object.keys(recallMap).forEach(function(k){delete recallMap[k]});
+      Object.keys(d.tide.recall).forEach(function(k){recallMap[k]=d.tide.recall[k]});
+      recallMapLoaded=true;recallMapSave();
+    }
+    if(d.tide.recallPrefs&&typeof d.tide.recallPrefs==='object')memoryRecallPrefsSave(d.tide.recallPrefs);
   }
   if(d.stickers)save('wh_stickers',d.stickers);
   if(d.stickerCats)save('wh_sticker_cats',d.stickerCats);
@@ -16303,18 +16672,22 @@ function bindAppControls(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').classList.contains('on'))closeSheet()});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)autoBackup();
-    else{checkAuto();checkGroupAuto();freeReplyCheckDue()}
+    else{checkAuto();checkGroupAuto();checkMemoryRecall();freeReplyCheckDue()}
   });
-  window.addEventListener('focus',()=>{checkAuto();checkGroupAuto()});
+  window.addEventListener('focus',()=>{checkAuto();checkGroupAuto();checkMemoryRecall()});
   window.addEventListener('pagehide',()=>autoBackup());
 }
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-   最后更新：2026-12-02 */
+   最后更新：2026-12-04 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-04 · 旧记忆浮现与定期自我检视】
+角色设置新增「回忆浮现」，默认关闭。可以设置随机间隔（默认 24～72 小时）、每次带回几段旧原文（默认 3 段）和每段字数上限；保存后按角色的免打扰时段主动发消息。卡片里有「立刻测试一次」，不用等定时。角色会看到真实旧档案或旧聊天原文，看完给每段设置 1～5 级浮现优先级和普通/每周/每天回看倾向，并能和平常一样调用其他工具；AI 设置的权重只影响以后被选中的概率，不会绕过用户设定的总频率。记忆宫殿每条原文旁会显示浮现权重，打开逐条详情可以修改，角色设置里也能一键恢复默认。回忆排期和权重会进入备份。网页关着时不会后台运行，下次打开会补做一次。
+角色设置还新增「定期自我检视」，默认关闭。需要同时打开「允许角色自己控制潮汐」和「允许角色自己塑形」。可以设置每隔几天和执行时间（默认每 7 天、23:30），也能点「现在检视一次」。到点后角色会先检查自己的文字人设、情境、说话风格、开场白、对话示例和记忆，只有在证据明确时才调整；每次最多修改 3 项，所有修改仍会进入「塑形」版本记录，可以撤销。潮汐应用会显示下一次回忆和下一次自我检视，并可现在执行、跳过、暂停或打开原设置。
 
 【最近更新 · 2026-12-03 · 悍跳、狼坑回应与绝境自救】
 狼人杀首日悍跳狼不再因为真验人位先开口就默认退让：只有队友已经占住跳预位、出现可信机械狼线，或能指出强跳会直接送狼的具体原因时才允许改线。普通村民没有被查杀、抗推或需要改变票局时，不再提前预曝身份，避免破坏验人价值。真人公开点出至少三个狼位后，AI 必须接受、替换具体座位或交出自己的狼坑比较，不能只用“点得急、点得快”跳过。猎人会先确定最终枪口，再生成与结算一致的遗言，避免公开说带一个人、实际却带另一人。赛后裁判会单独记录正确狼坑和好人冒充狼的诱饵操作：狼队已经控票、常规路线必输时，好人冒充机械狼争取最后票口属于合理高风险自救，输在后续机械枪等风险上不能倒推成个人失误。
@@ -16763,7 +17136,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=197;  /* 197：悍跳、狼坑回应与绝境自救 */
+const GUIDE_VER=198;  /* 198：旧记忆浮现与定期自我检视 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -16772,9 +17145,12 @@ function makeGuideChar(){
     guide:true,                /* 【内部标记】用来认出「它就是引导者」，别删这一行 */
     persona:'你是「引导者」——这个应用里的新手引导角色，专门教用这个 App 的人怎么用它。谁问某个功能怎么用，你就用大白话一步一步讲清楚：在哪个应用、点哪里、填什么。平时亲切、耐心、稳当，说话不绕弯、不堆术语。你的记忆里存着这个前端的功能大全，回答以它为准；那里没写到的就不确定，别编。不主动卖萌、不扮演恋人，专心当向导。她已经在跟你聊天了，说明接口早配好了，所以不要教她填接口或 Key，只有她说聊天报错时才让她去「设置」看接口。这个 App 现在是「仿手机桌面」的样子：桌面有左右两页，第一页是一堆应用图标，第二页有「潮汐」「塑形」和「面具管理」；最下面 Dock 是聊天、角色、设置，进了应用左上角「‹」回桌面——不是老版本那种底部四个页面，别再说错。面具要在桌面第二页「面具管理」的「分配角色」里勾选角色，一对一聊天页右上角没有面具按钮。',
     scenario:'',style:'亲切、耐心、条理清楚；先给结论再给步骤，能一两句说清就不啰嗦',
-    greeting:'你好，我是这个应用的引导者 🧭\n\n哪里不会都可以问我，比如：\n· 怎么新建一个角色？\n· 怎么切换线上 / 线下聊天？\n· 怎么让角色带我做分步倒计时任务？\n· 怎么让角色每天自己写日记、复盘或更新状态？\n· 怎么给单条朋友圈设置谁不可见？\n· 怎么让角色陪我背单词、设置可见记忆？\n· 怎么测试词汇量，让角色按难度出词？\n· 背过的单词怎么按遗忘曲线复习？\n· 怎么完成背单词计划赚贝壳？\n· 怎么写私密日记，又怎么让角色翻看以前的日记？\n· 怎么看角色刚才用了哪些工具？\n· 角色主动发消息时能用工具吗？\n· 角色看过战绩后会记得吗？\n· 人机难辨怎么玩？话题能不能关？\n· 狼人杀里 AI 一直说错逻辑，怎么带备注让它当场重说？\n· 狼人杀战绩分享后，角色能看到哪些内容？\n· 狼人杀 MVP 的贝壳怎么发、为什么不能重选刷奖？\n· 怎么给不同角色换不同的“面具”聊天？\n· 怎么让它主动找我说话？\n· 在「潮汐」里怎么看和控制自动消息？\n· 怎么让角色结合全局关系自己整理一段记忆？\n· 总结写坏了怎么撤回？\n· 怎么让角色自己改人设、记忆，改坏了怎么撤销？\n· 聊天记录怎么备份、丢了怎么找回？\n· 待办、群聊、朋友圈都是干什么的？\n\n直接问我就行，我会告诉你在哪个应用、点哪里。',
+    greeting:'你好，我是这个应用的引导者 🧭\n\n哪里不会都可以问我，比如：\n· 怎么新建一个角色？\n· 怎么切换线上 / 线下聊天？\n· 怎么让角色带我做分步倒计时任务？\n· 怎么让角色每天自己写日记、复盘或更新状态？\n· 怎么给单条朋友圈设置谁不可见？\n· 怎么让角色陪我背单词、设置可见记忆？\n· 怎么测试词汇量，让角色按难度出词？\n· 背过的单词怎么按遗忘曲线复习？\n· 怎么完成背单词计划赚贝壳？\n· 怎么写私密日记，又怎么让角色翻看以前的日记？\n· 怎么看角色刚才用了哪些工具？\n· 角色主动发消息时能用工具吗？\n· 角色看过战绩后会记得吗？\n· 人机难辨怎么玩？话题能不能关？\n· 狼人杀里 AI 一直说错逻辑，怎么带备注让它当场重说？\n· 狼人杀战绩分享后，角色能看到哪些内容？\n· 狼人杀 MVP 的贝壳怎么发、为什么不能重选刷奖？\n· 怎么给不同角色换不同的“面具”聊天？\n· 怎么让它主动找我说话？\n· 在「潮汐」里怎么看和控制自动消息？\n· 怎么让角色偶尔想起旧记忆并主动来找我？\n· 怎么让角色定期检查并调整自己的设定？\n· 怎么让角色结合全局关系自己整理一段记忆？\n· 总结写坏了怎么撤回？\n· 怎么让角色自己改人设、记忆，改坏了怎么撤销？\n· 聊天记录怎么备份、丢了怎么找回？\n· 待办、群聊、朋友圈都是干什么的？\n\n直接问我就行，我会告诉你在哪个应用、点哪里。',
     sysPrompt:'',examples:'',think:1,priv:false,freeTiming:false,selfMode:false,chatMode:'online',
-    auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},todoPerm:{on:true},groupPerm:{on:true},actMem:{on:true,n:12},search:{on:true},momentPerm:{on:true},ideaPerm:{on:true},mcpPerm:{on:true},tidePerm:{on:false},shapePerm:{on:false},instructionPerm:{on:true},batPerm:{on:true},listenPerm:{on:true},musicPerm:{on:true},toyPerm:{on:true},gamePerm:{on:true}};
+    auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},
+    memoryRecall:{on:false,minH:24,maxH:72,count:3,chars:1500},
+    selfShapeCheck:{on:false,days:7,time:'23:30',lastAt:0,nextAt:0,lastError:'',lastChanges:[]},
+    todoPerm:{on:true},groupPerm:{on:true},actMem:{on:true,n:12},search:{on:true},momentPerm:{on:true},ideaPerm:{on:true},mcpPerm:{on:true},tidePerm:{on:false},shapePerm:{on:false},instructionPerm:{on:true},batPerm:{on:true},listenPerm:{on:true},musicPerm:{on:true},toyPerm:{on:true},gamePerm:{on:true}};
 }
 /* 【启动检查】老账号（已经有别的角色、却没有引导者）也补一个引导者：
    只往列表最前面加一个，绝不改动旧角色。删掉以后不会再自己长回来。 */
@@ -16842,6 +17218,7 @@ function finishAppStart(){
   updateDots();
   go('chat');
   scheduleAuto(false);
+  scheduleMemoryRecall(false);
   scheduleGroupAuto(false);
   freeReplyBoot();              /* 【新增】「自己决定什么时候回」：把上次留着没回的重新排上 */
   startRemindTick();            /* 【新增】待办提醒：到点由角色发消息 */
@@ -20230,6 +20607,10 @@ if(P5_toysExec){
 /* execCharTool 是「私聊里用工具」的入口 */
 /* ↓ 这个函数是五层补丁合并后的样子：表情包 → 画图 → 好感度/提示 → 玩具 → 原来的工具分发 */
 execCharTool=function(name,args,cid){
+  if(name==='set_recall_preferences'){
+    try{return window.execRecallRateTool(args,cid)}
+    catch(e){return {ok:false,msg:'更新回忆偏好失败：'+((e&&e.message)||e)}}
+  }
   if(name==='game_record_read'){
     try{return window.execGameRecordTool(args,cid)}
     catch(e){return {ok:false,msg:'读取游戏战绩失败：'+((e&&e.message)||e)}}
@@ -21281,7 +21662,8 @@ function toolStatText(name){
     create_page:'正在生成创意…', read_page:'正在查看创意代码…', update_page:'正在修改创意…', game_record_read:'正在查看游戏战绩…',
     send_sticker:'正在发表情…', post_moment:'正在发朋友圈…', music_control:'正在操作音乐…',
     invite_game:'正在邀请你玩游戏…', start_instruction:'正在准备分步指令…', draw_image:'正在画图…', toy:'正在玩点小东西…',
-    add_todo:'正在记待办…', search_memory:'正在翻旧记忆…', list_long_summaries:'正在读取长期总结…', read_tag:'正在按标签翻记忆…'
+    add_todo:'正在记待办…', search_memory:'正在翻旧记忆…', list_long_summaries:'正在读取长期总结…', read_tag:'正在按标签翻记忆…',
+    set_recall_preferences:'正在整理回忆偏好…'
   };
   if(m[n])return m[n];
   if(n.indexOf('mcp_')===0)return '正在用外部工具…';
@@ -21536,6 +21918,8 @@ function normalizeImportedChar(c,nid){
   if(!c.mcpPerm)c.mcpPerm={on:false};
   c.tidePerm={on:false};               /* 导入角色也默认关闭潮汐控制，避免带着高风险权限进来 */
   c.shapePerm={on:false};              /* 塑形权限同样默认关闭 */
+  if(c.memoryRecall)c.memoryRecall.on=false;
+  if(c.selfShapeCheck)c.selfShapeCheck.on=false;
   c.instructionPerm={on:false};        /* 新建指令权限也由用户导入后自己决定 */
   c.selfRoutines=[];delete c.selfStatus;/* 导入时不继承原账号的每日日常与状态 */
   if(!c.gamePerm)c.gamePerm={on:false};
@@ -25494,7 +25878,20 @@ function execShapeTool(args,cid){
   if(!c)return {ok:false,msg:'角色找不到了'};
   if(!(c.shapePerm&&c.shapePerm.on))return {ok:false,msg:'这个角色没有开启塑形权限'};
   if(!window.SHAPE||!window.SHAPE.control)return {ok:false,msg:'塑形模块还没加载'};
-  return window.SHAPE.control(c,args||{});
+  var a=args||{};
+  if(window.SHAPE_AUTO_REQUIRE_INSPECT){
+    if(String(a.action||'inspect')!=='inspect')return {ok:false,msg:'后台自我检视必须先调用 action=inspect 查看当前设定，成功后才能修改'};
+    var first=window.SHAPE.control(c,a);
+    if(first&&typeof first.then==='function'){
+      return first.then(function(r){
+        if(r&&r.ok!==false)window.SHAPE_AUTO_REQUIRE_INSPECT=false;
+        return r;
+      });
+    }
+    if(first&&first.ok!==false)window.SHAPE_AUTO_REQUIRE_INSPECT=false;
+    return first;
+  }
+  return window.SHAPE.control(c,a);
 }
 window.execShapeTool=execShapeTool;
 /* 游戏战绩详情：只在当前聊天上下文里出现过战绩时才提供给角色。 */
@@ -26563,6 +26960,8 @@ function createBranch(parentId,form){
   nb.guide=false;
   nb.tidePerm={on:false};
   nb.shapePerm={on:false};
+  if(nb.memoryRecall)nb.memoryRecall.on=false;
+  if(nb.selfShapeCheck)nb.selfShapeCheck.on=false;
   nb.selfRoutines=[];nb.selfStatus=null;
   if(nb.auto)nb.auto.on=false;
   nb.freeTiming=false;
@@ -26571,7 +26970,7 @@ function createBranch(parentId,form){
   delete nb.roam;
   chars.push(nb);
   save(LS.mem(nb.id),cloneMemory(p.id));
-  save(LS.chars,chars);scheduleBackup();
+  save(LS.chars,chars);scheduleBackup();scheduleMemoryRecall(false);
   return nb;
 }
 function updateBranch(branch,form){
@@ -27708,12 +28107,14 @@ function tideKindName(k){
   return ({auto:'私聊主动消息',group:'群聊自动冒泡',reminder:'到点提醒',delay:'延迟回复',roam:'洄游处理',branch:'分身活动总结',
     role_message:'角色安排·私聊消息',role_group:'角色安排·群消息',role_branch:'角色安排·分身总结',role_roam:'角色安排·洄游处理',
     routine_diary:'角色日常·写日记',routine_review:'角色日常·复盘动态认知',routine_status:'角色日常·更新状态',
-    role_diary:'角色日常·日记完成',role_review:'角色日常·复盘完成',role_status:'角色日常·状态更新'})[k]||'自动消息';
+    role_diary:'角色日常·日记完成',role_review:'角色日常·复盘完成',role_status:'角色日常·状态更新',
+    recall:'旧记忆浮现',shape_check:'角色自我检视',role_shape_check:'角色自我检视完成'})[k]||'自动消息';
 }
 function tideKindIcon(k){
   return ({auto:'🌊',group:'💬',reminder:'⏰',delay:'⏳',roam:'🐋',branch:'🪞',
     role_message:'✍️',role_group:'🗣️',role_branch:'📝',role_roam:'🌀',
-    routine_diary:'📖',routine_review:'🧠',routine_status:'💭',role_diary:'📖',role_review:'🧠',role_status:'💭'})[k]||'🔔';
+    routine_diary:'📖',routine_review:'🧠',routine_status:'💭',role_diary:'📖',role_review:'🧠',role_status:'💭',
+    recall:'🧠',shape_check:'🪞',role_shape_check:'🪞'})[k]||'🔔';
 }
 function tideLastUserText(cid){
   try{
@@ -27723,7 +28124,7 @@ function tideLastUserText(cid){
   }catch(e){return ''}
 }
 function tideAllEvents(){
-  autoMapLoadOnce();groupAutoMapLoadOnce();
+  autoMapLoadOnce();groupAutoMapLoadOnce();recallMapLoadOnce();
   var out=[],now=Date.now();
   var list=(chars||[]).filter(function(c){return c&&(!c.priv||c.id===curId)});
   list.forEach(function(c){
@@ -27739,6 +28140,40 @@ function tideAllEvents(){
       meta:'私聊 · 随机间隔 '+(Math.max(1,+c.auto.min||30))+'～'+(Math.max(2,+c.auto.max||90))+' 分钟'+
         (quiet?(' · 免打扰 '+tidePad(+c.auto.quietStart||0)+':00～'+tidePad(+c.auto.quietEnd||0)+':00'):''),
       note:'内容到点才会生成；如果你正看着它的聊天，会直接出现在聊天里。'
+    });
+  });
+  list.forEach(function(c){
+    var rr=memoryRecallCfg(c);
+    if(!rr.on)return;
+    var rec=recallMap[c.id];
+    var off=!(cfg&&cfg.autoOn&&cfg.key);
+    out.push({
+      kind:'recall',key:c.id,uid:'recall:'+c.id,cid:c.id,title:c.name||'角色',
+      at:rec&&rec.at?rec.at:0,
+      paused:tidePaused('recall',c.id),
+      pauseReason:tidePauseReason('recall',c.id),
+      blocked:off,
+      blockReason:off?'全局自动消息或接口没有准备好':'',
+      meta:'旧记忆浮现 · 间隔 '+rr.minH+'～'+rr.maxH+' 小时 · 每次 '+rr.count+' 段',
+      note:'会随机翻出真实旧原文，让角色看完后主动发一条消息。'
+    });
+  });
+  list.forEach(function(c){
+    var s=selfShapeCheckCfg(c);
+    if(!s.on)return;
+    var roleOff=!(c.tidePerm&&c.tidePerm.on)||!(c.shapePerm&&c.shapePerm.on);
+    var keyOff=!(cfg&&cfg.key);
+    out.push({
+      kind:'shape_check',key:c.id,uid:'shape_check:'+c.id,cid:c.id,title:c.name||'角色',
+      at:s.nextAt,
+      paused:tidePaused('shape_check',c.id),
+      pauseReason:tidePauseReason('shape_check',c.id),
+      blocked:roleOff||keyOff,
+      blockReason:roleOff?'需要同时开启潮汐控制和塑形权限':(keyOff?'没有可用接口':''),
+      meta:'定期自我检视 · 每 '+s.days+' 天 · '+s.time,
+      note:(s.lastAt?'上次 '+tideWhen(s.lastAt):'还没执行过')+
+        (s.lastChanges&&s.lastChanges.length?(' · 上次改了 '+s.lastChanges.length+' 项'):'')+
+        (s.lastError?(' · 最近错误：'+s.lastError):'')
     });
   });
   try{
@@ -28225,6 +28660,105 @@ async function tideSelfRoutineTick(){
     }
   }
 }
+/* ---------- 潮汐定期自我检视：检查设定后通过塑形工具更新 ---------- */
+function selfShapeCheckCfg(c){
+  var x=(c&&c.selfShapeCheck)||{};
+  var days=Math.max(1,Math.min(30,Math.round(Number(x.days)||7)));
+  var time=/^\d{1,2}:\d{2}$/.test(String(x.time||''))?String(x.time):'23:30';
+  return {
+    on:!!x.on,days:days,time:time,
+    lastAt:Number(x.lastAt)||0,
+    nextAt:Number(x.nextAt)||0,
+    lastError:String(x.lastError||''),
+    lastChanges:Array.isArray(x.lastChanges)?x.lastChanges:[]
+  };
+}
+function selfShapeCheckFuture(days,time,from){
+  var d=new Date(Number(from)||Date.now());
+  d.setDate(d.getDate()+Math.max(1,Math.min(30,Math.round(Number(days)||7))));
+  var m=/^(\d{1,2}):(\d{2})$/.exec(String(time||'23:30'));
+  d.setHours(m?Math.max(0,Math.min(23,parseInt(m[1],10))):23,m?Math.max(0,Math.min(59,parseInt(m[2],10))):30,0,0);
+  return d.getTime();
+}
+function selfShapeCheckEligible(c){
+  var s=selfShapeCheckCfg(c);
+  return !!(s.on&&c&&c.tidePerm&&c.tidePerm.on&&c.shapePerm&&c.shapePerm.on&&cfg&&cfg.key);
+}
+async function tideRunShapeCheck(c,manual){
+  if(!c)return {ok:false,msg:'角色找不到了'};
+  if(!(c.tidePerm&&c.tidePerm.on))return {ok:false,msg:'角色潮汐控制权限没有开启'};
+  if(!(c.shapePerm&&c.shapePerm.on))return {ok:false,msg:'角色塑形权限没有开启'};
+  if(!cfg||!cfg.key)return {ok:false,msg:'还没有可用接口'};
+  if(busy||groupBusy||remindBusy||selfRoutineBusy||tideQueueTicking)return {ok:false,msg:'现在正有内容在生成，稍后再试'};
+  selfRoutineBusy=true;
+  var s=selfShapeCheckCfg(c);
+  var oldAsk=ctxAsk,oldBg=ctxBg,oldDrop=ctxDropMid;
+  var changes=[];
+  try{
+    ctxAsk=null;ctxDropMid=null;
+    ctxBg={cid:c.id,msgs:msgsOf(c.id).slice(),mem:Object.assign(EMPTY_MEM(),load(LS.mem(c.id),null)||{})};
+    var prompt='【后台自我检视：不是聊天回复】现在是 '+nowText()+'。请先调用 shape_self 的 inspect 查看我现在的角色设定和记忆，再结合近期真实聊天、已有记忆和当前关系，判断哪些内容已经过时、互相矛盾，或出现了值得长期保留的稳定新信息。'+
+      '只有证据明确时才修改；没有必要时看完就停止，不要为了完成任务而改。不要续写聊天，不要编造没有发生的事，也不要修改权限、头像、模型、额外系统提示或任何运行开关。'+
+      '本次最多修改 3 项，按现有塑形白名单操作，每次写入都要写清原因。这是后台维护任务，不需要给用户发聊天消息。';
+    var ctx=buildCtx(c,'',prompt);
+    if(ctx&&ctx[0]&&ctx[0].role==='system'&&typeof ctx[0].content==='string'){
+      ctx[0].content+='\n\n【最高优先级：自我检视任务】这不是聊天回复。你已经获得用户授权，可以检查自己的文字设定并用 shape_self 更新；只依据真实资料，最多修改 3 项。';
+    }
+    window.SHAPE_AUTO_LIMIT={remaining:3};
+    window.SHAPE_AUTO_CHANGES=[];
+    window.SHAPE_AUTO_REQUIRE_INSPECT=true;
+    await toolLoop(c,ctx,{tools:[window.SHAPE_TOOL],temp:.35,maxtok:1600,forceTool:'shape_self'});
+    changes=(window.SHAPE_AUTO_CHANGES||[]).slice();
+    var now=Date.now();
+    c.selfShapeCheck={
+      on:true,days:s.days,time:s.time,lastAt:now,
+      nextAt:selfShapeCheckFuture(s.days,s.time,now),
+      lastError:'',lastChanges:changes.slice(0,20)
+    };
+    save(LS.chars,chars);scheduleBackup();
+    tideLogAdd({kind:'role_shape_check',cid:c.id,title:c.name,
+      text:changes.length?('自我检视已更新：'+changes.join('、')):'自我检视完成，这次无需修改',
+      manual:!!manual,where:'潮汐自我检视'});
+    if(c.id===curId)try{headName();renderChat()}catch(e){}
+    return {ok:true,msg:changes.length?('自我检视完成，更新了 '+changes.length+' 项'):'自我检视完成，无需修改'};
+  }catch(e){
+    var err=String((e&&e.message)||e).slice(0,180);
+    c.selfShapeCheck={
+      on:s.on,days:s.days,time:s.time,lastAt:s.lastAt,
+      nextAt:Date.now()+30*60*1000,lastError:err,lastChanges:(c.selfShapeCheck&&c.selfShapeCheck.lastChanges)||[]
+    };
+    save(LS.chars,chars);scheduleBackup();
+    tideLogAdd({kind:'role_shape_check',cid:c.id,title:c.name,text:'自我检视失败：'+err,manual:!!manual,where:'潮汐自我检视'});
+    return {ok:false,msg:'自我检视失败：'+err};
+  }finally{
+    window.SHAPE_AUTO_LIMIT=null;
+    window.SHAPE_AUTO_CHANGES=[];
+    window.SHAPE_AUTO_REQUIRE_INSPECT=false;
+    ctxAsk=oldAsk;ctxBg=oldBg;ctxDropMid=oldDrop;
+    selfRoutineBusy=false;
+  }
+}
+async function tideShapeCheckTick(){
+  if(busy||groupBusy||remindBusy||selfRoutineBusy||tideQueueTicking||!cfg||!cfg.key||isLocked())return;
+  var now=Date.now();
+  var list=(chars||[]).filter(function(c){
+    var s=selfShapeCheckCfg(c);
+    return selfShapeCheckEligible(c)&&s.nextAt>0&&s.nextAt<=now&&!tidePaused('shape_check',c.id);
+  });
+  if(!list.length)return;
+  list.sort(function(a,b){return selfShapeCheckCfg(a).nextAt-selfShapeCheckCfg(b).nextAt});
+  await tideRunShapeCheck(list[0],false);
+}
+async function testShapeCheckNow(id){
+  var c=applyCharInputs(id)||chars.find(function(x){return x&&x.id===id});
+  if(!c)return;
+  if(!(c.tidePerm&&c.tidePerm.on)||!(c.shapePerm&&c.shapePerm.on))return alert('要同时打开“允许角色自己控制潮汐”和“允许角色自己塑形”');
+  save(LS.chars,chars);scheduleBackup();
+  closeSheet();loadChar(id);go('chat');
+  toast('正在让它检查并调整自己的设定…');
+  var r=await tideRunShapeCheck(c,true);
+  toast(r.msg||(r.ok?'自我检视完成':'自我检视失败'));
+}
 function tideControl(c,args){
   if(!c)return {ok:false,msg:'角色找不到了'};
   var a=args||{},action=String(a.action||'list');
@@ -28569,10 +29103,14 @@ setInterval(function(){try{tideQueueTick()}catch(e){}},15000);
 setTimeout(function(){try{tideQueueTick()}catch(e){}},4500);
 setInterval(function(){try{tideSelfRoutineTick()}catch(e){}},60000);
 setTimeout(function(){try{tideSelfRoutineTick()}catch(e){}},8000);
+setInterval(function(){try{tideShapeCheckTick()}catch(e){}},60000);
+setTimeout(function(){try{tideShapeCheckTick()}catch(e){}},9000);
 W.addEventListener('focus',function(){try{tideQueueTick()}catch(e){}});
 W.addEventListener('focus',function(){try{tideSelfRoutineTick()}catch(e){}});
+W.addEventListener('focus',function(){try{tideShapeCheckTick()}catch(e){}});
 D.addEventListener('visibilitychange',function(){if(!D.hidden)try{tideQueueTick()}catch(e){}});
 D.addEventListener('visibilitychange',function(){if(!D.hidden)try{tideSelfRoutineTick()}catch(e){}});
+D.addEventListener('visibilitychange',function(){if(!D.hidden)try{tideShapeCheckTick()}catch(e){}});
 function tideEventState(e,now){
   if(e.paused)return {cls:'paused',text:e.pauseReason?('已暂停：'+e.pauseReason):'已暂停'};
   if(e.blocked)return {cls:'blocked',text:e.blockReason||'等待配置'};
@@ -28587,6 +29125,20 @@ function tideFilteredEvents(events){
 }
 function tideEventActions(e){
   var k=encodeURIComponent(e.key),a=[];
+  if(e.kind==='recall'){
+    a.push('<button class="primary" onclick="P14.tideAct(\'now\',\'recall\',\''+k+'\')">现在回忆</button>');
+    a.push('<button onclick="P14.tideAct(\'skip\',\'recall\',\''+k+'\')">跳过这次</button>');
+    a.push('<button onclick="P14.tideAct(\''+(e.paused?'resume':'pause')+'\',\'recall\',\''+k+'\')">'+(e.paused?'恢复':'暂停')+'</button>');
+    a.push('<button onclick="P14.tideAct(\'open\',\'recall\',\''+k+'\')">原设置</button>');
+    return a.join('');
+  }
+  if(e.kind==='shape_check'){
+    a.push('<button class="primary" onclick="P14.tideAct(\'now\',\'shape_check\',\''+k+'\')">现在检视</button>');
+    a.push('<button onclick="P14.tideAct(\'skip\',\'shape_check\',\''+k+'\')">跳过这次</button>');
+    a.push('<button onclick="P14.tideAct(\''+(e.paused?'resume':'pause')+'\',\'shape_check\',\''+k+'\')">'+(e.paused?'恢复':'暂停')+'</button>');
+    a.push('<button onclick="P14.tideAct(\'open\',\'shape_check\',\''+k+'\')">原设置</button>');
+    return a.join('');
+  }
   if(e.kind.indexOf('routine_')===0){
     a.push('<button class="primary" onclick="P14.tideAct(\'now\',\''+e.kind+'\',\''+k+'\')">立即执行</button>');
     a.push('<button onclick="P14.tideAct(\''+(e.paused?'resume':'pause')+'\',\''+e.kind+'\',\''+k+'\')">'+(e.paused?'恢复':'暂停')+'</button>');
@@ -28651,7 +29203,7 @@ function tideRender(){
   var soon=active.filter(function(e){return e.at>now&&e.at<=now+60*60000}).length;
   var warns=[];
   if(!cfg||!cfg.key)warns.push('还没有可用接口，私聊、群聊、延迟回复和洄游暂时无法真正生成内容；到点提醒仍会尽量用固定文字送达。');
-  if(!cfg||!cfg.autoOn)warns.push('设置里的“全局自动发消息”已关，私聊和群聊不会按计划冒泡；角色每日日记、复盘和状态不受这个开关影响。');
+  if(!cfg||!cfg.autoOn)warns.push('设置里的“全局自动发消息”已关，私聊、群聊和旧记忆浮现不会按计划触发；角色每日日记、复盘、状态和自我检视不受这个开关影响。');
   if(document.hidden)warns.push('页面在后台时，浏览器可能暂停定时器。');
   var charsInEvents=[],seen={};
   events.forEach(function(e){
@@ -28674,7 +29226,7 @@ function tideRender(){
   }).slice(0,10);
   root.innerHTML='<div class="tide-shell">'+
     '<div class="tide-head"><button class="tide-close" type="button" onclick="closeSheet()" aria-label="关闭">‹</button>'+
-      '<div class="tide-title"><h2>潮汐</h2><p>查看角色的主动消息、每日日记、复盘和状态；也能暂停、跳过或立即执行。</p></div>'+
+      '<div class="tide-title"><h2>潮汐</h2><p>查看主动消息、旧记忆浮现、角色日常和自我检视；也能暂停、跳过或立即执行。</p></div>'+
       '<button class="tide-refresh" type="button" onclick="P14.tideRefresh()" aria-label="刷新">↻</button></div>'+
     '<div class="tide-summary">'+
       '<div class="tide-sum-main"><small>下一次</small><b>'+esc(next?next.title:'暂无排期')+'</b><span>'+esc(next?((next.at?tideWhen(next.at)+' · '+tideRel(next.at):'等条件满足')+' · '+tideKindName(next.kind)):'去角色设置里打开自动消息')+'</span></div>'+
@@ -28689,12 +29241,14 @@ function tideRender(){
         kindOpts.map(function(k){return '<option value="'+k+'"'+(tideKindFilter===k?' selected':'')+'>'+tideKindName(k)+'</option>'}).join('')+'</select>'+
     '</div>'+
     '<div class="tide-section-title"><span>接下来会发生的</span><span>'+filtered.length+' 项</span></div>'+
-    '<div class="tide-list">'+(filtered.length?filtered.map(function(e){return tideEventCard(e,now)}).join(''):'<div class="tide-empty">这个筛选下没有安排。<br>可以让角色自己设置每日日记、动态认知复盘或当前状态。</div>')+'</div>'+
+    '<div class="tide-list">'+(filtered.length?filtered.map(function(e){return tideEventCard(e,now)}).join(''):'<div class="tide-empty">这个筛选下没有安排。<br>可以在角色设置里打开回忆浮现、定期自我检视或每日日常。</div>')+'</div>'+
     '<div class="tide-section-title"><span>最近执行记录</span>'+(logs.length?'<button class="tide-mini-btn" onclick="P14.tideClearLog()">清空</button>':'')+'</div>'+
-    '<div class="tide-list">'+(logs.length?logs.map(tideLogCard).join(''):'<div class="tide-empty">还没有记录。<br>自动消息、日记、复盘、状态更新或洄游处理真正执行后，会在这里留下最近 10 条。</div>')+'</div>'+
+    '<div class="tide-list">'+(logs.length?logs.map(tideLogCard).join(''):'<div class="tide-empty">还没有记录。<br>主动消息、回忆、自我检视、日记、复盘或洄游真正执行后，会在这里留下最近 10 条。</div>')+'</div>'+
     '<details class="tide-help"><summary>这些时间和“等条件满足”是什么意思？</summary>'+
       '<p>私聊、群聊、待办提醒和延迟回复有明确的预计时间；如果页面关着，浏览器不会后台发送，下次打开后会补做到点的任务。</p>'+
       '<p>「角色日常」是角色给自己设的每日日记、动态认知复盘和当前状态。复盘会覆盖更新动态认知，不会每天追加成长文；页面关着时错过的时间，会在下次打开后补做一次。</p>'+
+      '<p>「旧记忆浮现」会随机翻出真实旧原文，让角色看完后主动发一条消息；AI 调高的权重只影响以后被选中的概率，实际消息频率仍由角色设置中的间隔和全局自动消息开关控制。</p>'+
+      '<p>「自我检视」需要同时打开潮汐控制和塑形权限，每次最多修改 3 项；所有修改都能在桌面「塑形」里查看和撤销。</p>'+
       '<p>洄游的“每条记录”和“累积条数”没有固定时钟，要等新的经历记录出现；固定时间也会结合记录是否达到处理条件。</p>'+
       '<p>“暂停这类”只影响潮汐管理的这个来源，不会删除角色、群聊或待办。</p></details>'+
   '</div>';
@@ -28767,6 +29321,8 @@ function tideOpenSource(kind,key){
         loadChar(rc.id);go('chat');
       }else if(kind==='auto'){
         if(typeof editChar==='function')editChar(key);else{alert('这个角色找不到了');}
+      }else if(kind==='recall'||kind==='shape_check'){
+        if(typeof editChar==='function')editChar(key);else{alert('这个角色找不到了');}
       }else if(kind==='group'){
         var p=key.split('|');
         if(p[0]&&typeof groupSetSheet==='function')groupSetSheet(p[0]);else alert('这个群找不到了');
@@ -28794,7 +29350,8 @@ function tideRunNow(kind,key){
   if(busy||groupBusy||remindBusy||selfRoutineBusy||tideQueueTicking)return toast('现在正有自动消息在处理，稍等一下');
   var msg='现在就让「'+ev.title+'」'+({auto:'主动发一条消息',group:'在群里冒泡',reminder:'发送提醒',delay:'回复你',roam:'处理洄游记录',
     role_message:'执行这条角色安排',role_group:'执行这条群聊安排',role_branch:'现在总结这个分身',role_roam:'现在处理洄游记录',
-    routine_diary:'写今天的日记',routine_review:'复盘并更新动态认知',routine_status:'更新当前状态'}[kind]||'执行')+'？\n自由生成或处理洄游会立即调用接口，可能产生费用。';
+    routine_diary:'写今天的日记',routine_review:'复盘并更新动态认知',routine_status:'更新当前状态',
+    recall:'翻出旧记忆并主动发一条消息',shape_check:'检查并可能调整自己的角色设定'}[kind]||'执行')+'？\n自由生成、回忆或自我检视会立即调用接口，可能产生费用。';
   if(!confirm(msg))return;
   try{closeAllSheets()}catch(e){try{closeSheet()}catch(e2){}}
   setTimeout(async function(){
@@ -28817,6 +29374,18 @@ function tideRunNow(kind,key){
         if(c){
           autoArm(c,true);
           await runAutoNow(c,null,{kind:'auto',title:c.name,manual:true});
+        }
+      }else if(kind==='recall'){
+        var cr=tideChar(key);
+        if(cr){
+          memoryRecallArm(cr,true);
+          await runMemoryRecallNow(cr,true);
+        }
+      }else if(kind==='shape_check'){
+        var cs=tideChar(key);
+        if(cs){
+          var sr=await tideRunShapeCheck(cs,true);
+          toast(sr.msg||(sr.ok?'自我检视完成':'自我检视失败'));
         }
       }else if(kind==='group'){
         var p=key.split('|'),g=tideGroup(p[0]),m=g&&(g.members||[]).find(function(x){return x&&x.cid===p[1]});
@@ -28914,6 +29483,26 @@ async function tideAct(action,kind,keyEnc){
     if(kind==='auto'||kind==='group'){
       tideSkipAdd(kind,key);
       toast('已跳过下一次，之后仍会按设置继续');
+      tideRender();return;
+    }
+    if(kind==='recall'){
+      var skipRecall=tideChar(key);
+      if(!skipRecall)return toast('这个角色找不到了');
+      memoryRecallArm(skipRecall,true);
+      toast('已跳过这次回忆，之后仍会按设置继续');
+      tideRender();return;
+    }
+    if(kind==='shape_check'){
+      var skipShape=tideChar(key);
+      if(!skipShape)return toast('这个角色找不到了');
+      var ss=selfShapeCheckCfg(skipShape);
+      skipShape.selfShapeCheck={
+        on:ss.on,days:ss.days,time:ss.time,lastAt:ss.lastAt,
+        nextAt:selfShapeCheckFuture(ss.days,ss.time,Date.now()),
+        lastError:ss.lastError,lastChanges:skipShape.selfShapeCheck&&skipShape.selfShapeCheck.lastChanges||[]
+      };
+      save(LS.chars,chars);scheduleBackup();
+      toast('已跳过这次自我检视');
       tideRender();return;
     }
   }
@@ -29132,6 +29721,10 @@ function inspectShape(c,args){
   return out;
 }
 async function commitShape(c,changes,reason,extra){
+  const autoLimit=window.SHAPE_AUTO_LIMIT;
+  if(autoLimit&&Number(autoLimit.remaining)>=0&&changes.length>Number(autoLimit.remaining)){
+    return {ok:false,msg:'这次自我检视最多只能再修改 '+Number(autoLimit.remaining)+' 项；其余内容留到下次再判断'};
+  }
   var rev={
     id:'sr'+uid(),cid:c.id,at:Date.now(),source:'character',
     reason:String(reason||'').slice(0,300),changes:changes,state:'applied',undoneAt:0,undoRevisionId:''
@@ -29149,6 +29742,12 @@ async function commitShape(c,changes,reason,extra){
   }catch(e){
     try{applySide(c.id,c,changes,'before')}catch(e2){}
     return {ok:false,msg:'塑形记录没保存成功，已经恢复修改前的文字'};
+  }
+  if(autoLimit){
+    autoLimit.remaining=Math.max(0,Number(autoLimit.remaining)-changes.length);
+    if(Array.isArray(window.SHAPE_AUTO_CHANGES)){
+      changes.forEach(function(ch){window.SHAPE_AUTO_CHANGES.push(shapeChangeLabel(ch))});
+    }
   }
   return {ok:true,revision:rev,msg:'塑形已完成，记录了 '+changes.length+' 项改动'};
 }
