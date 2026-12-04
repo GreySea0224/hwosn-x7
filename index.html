@@ -8758,6 +8758,25 @@ const LS_RECALL_PREF='wh_recall_prefs';
 let recallMap={},recallMapLoaded=false,recallTick=null;
 let MEMORY_RECALL_BATCH={cid:'',items:[]};
 let RECALL_PREF_CACHE=null;
+function selfShapeCheckCfg(c){
+  var x=(c&&c.selfShapeCheck)||{};
+  var days=Math.max(1,Math.min(30,Math.round(Number(x.days)||7)));
+  var time=/^\d{1,2}:\d{2}$/.test(String(x.time||''))?String(x.time):'23:30';
+  return {
+    on:!!x.on,days:days,time:time,
+    lastAt:Number(x.lastAt)||0,
+    nextAt:Number(x.nextAt)||0,
+    lastError:String(x.lastError||''),
+    lastChanges:Array.isArray(x.lastChanges)?x.lastChanges:[]
+  };
+}
+function selfShapeCheckFuture(days,time,from){
+  var d=new Date(Number(from)||Date.now());
+  d.setDate(d.getDate()+Math.max(1,Math.min(30,Math.round(Number(days)||7))));
+  var m=/^(\d{1,2}):(\d{2})$/.exec(String(time||'23:30'));
+  d.setHours(m?Math.max(0,Math.min(23,parseInt(m[1],10))):23,m?Math.max(0,Math.min(59,parseInt(m[2],10))):30,0,0);
+  return d.getTime();
+}
 function memoryRecallCfg(c){
   const x=(c&&c.memoryRecall)||{};
   const minH=Math.max(1,Math.min(720,Math.round(Number(x.minH)||24)));
@@ -9405,6 +9424,10 @@ function charSelfCheckCardHTML(c,id){
   '<div class="row" style="margin-top:10px"><button class="ghost col" onclick="testShapeCheckNow(\''+id+'\')">🪞 现在检视一次</button></div>'+
   '<p class="dim" style="font-size:11.5px;margin:8px 0 0">需要同时打开上面的潮汐控制和塑形权限；修改仍保存在「塑形」里，可以撤销。</p></div>';
 }
+function optionalCharCard(fn,c,id){
+  try{return fn(c,id)||''}
+  catch(e){try{console.warn('角色设置卡片加载失败（已跳过这张卡片）',e)}catch(_){}return ''}
+}
 function editChar(id,tema){
   const c=chars.find(x=>x.id===id);if(!c)return;
   const tab=(tema==='mem')?'mem':'set';
@@ -9423,10 +9446,10 @@ function editChar(id,tema){
   charChatModeCardHTML(c,id)+
   charBaseFieldsHTML(c)+
   charAutoCardHTML(c,a,id)+
-  charMemoryRecallCardHTML(c,id)+
+  optionalCharCard(charMemoryRecallCardHTML,c,id)+
   charReplyCardHTML(c)+
   charPermissionCardsHTML(c)+
-  charSelfCheckCardHTML(c,id)+
+  optionalCharCard(charSelfCheckCardHTML,c,id)+
   '<div class="row" style="margin-top:14px"><button class="pri col" onclick="saveChar(\''+id+'\')">保存</button>'+
   '<button class="col" onclick="copyChar(\''+id+'\')">复制这个角色</button></div>'+
   '<div class="row" style="margin-top:8px"><button class="warn col" onclick="delChar(\''+id+'\')">删除角色</button>'+
@@ -28661,25 +28684,6 @@ async function tideSelfRoutineTick(){
   }
 }
 /* ---------- 潮汐定期自我检视：检查设定后通过塑形工具更新 ---------- */
-function selfShapeCheckCfg(c){
-  var x=(c&&c.selfShapeCheck)||{};
-  var days=Math.max(1,Math.min(30,Math.round(Number(x.days)||7)));
-  var time=/^\d{1,2}:\d{2}$/.test(String(x.time||''))?String(x.time):'23:30';
-  return {
-    on:!!x.on,days:days,time:time,
-    lastAt:Number(x.lastAt)||0,
-    nextAt:Number(x.nextAt)||0,
-    lastError:String(x.lastError||''),
-    lastChanges:Array.isArray(x.lastChanges)?x.lastChanges:[]
-  };
-}
-function selfShapeCheckFuture(days,time,from){
-  var d=new Date(Number(from)||Date.now());
-  d.setDate(d.getDate()+Math.max(1,Math.min(30,Math.round(Number(days)||7))));
-  var m=/^(\d{1,2}):(\d{2})$/.exec(String(time||'23:30'));
-  d.setHours(m?Math.max(0,Math.min(23,parseInt(m[1],10))):23,m?Math.max(0,Math.min(59,parseInt(m[2],10))):30,0,0);
-  return d.getTime();
-}
 function selfShapeCheckEligible(c){
   var s=selfShapeCheckCfg(c);
   return !!(s.on&&c&&c.tidePerm&&c.tidePerm.on&&c.shapePerm&&c.shapePerm.on&&cfg&&cfg.key);
