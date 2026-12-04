@@ -16708,6 +16708,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-04 · 机械狼假女巫与警徽解析】
+狼人杀普通小狼现在会把“非小狼跳女巫、银水与狼队真实刀口冲突、毒口正好撞上狼队刀口、连续跟已知小狼同票、公开支持已知小狼的假通灵线”合成为隐藏机械狼／假女巫候选。程序不替小狼判断哪名女巫声明者是真女巫，也不会把真实刀口公开给好人；小狼公开发言仍只能引用银水矛盾、票型和公开站边。单独一名死者与女巫毒口相同只算兼容，不再当成药账验证；主动权／被动跳女巫只算听感。警徽链解析也改为只读取主持人完整事件，不会再从守卫思考或普通发言里误读传徽关系。
+
 【最近更新 · 2026-12-04 · 旧记忆浮现与定期自我检视】
 角色设置新增「回忆浮现」，默认关闭。可以设置随机间隔（默认 24～72 小时）、每次带回几段旧原文（默认 3 段）和每段字数上限；保存后按角色的免打扰时段主动发消息。卡片里有「立刻测试一次」，不用等定时。角色会看到真实旧档案或旧聊天原文，看完给每段设置 1～5 级浮现优先级和普通/每周/每天回看倾向，并能和平常一样调用其他工具；AI 设置的权重只影响以后被选中的概率，不会绕过用户设定的总频率。记忆宫殿每条原文旁会显示浮现权重，打开逐条详情可以修改，角色设置里也能一键恢复默认。回忆排期和权重会进入备份。网页关着时不会后台运行，下次打开会补做一次。
 角色设置还新增「定期自我检视」，默认关闭。需要同时打开「允许角色自己控制潮汐」和「允许角色自己塑形」。可以设置每隔几天和执行时间（默认每 7 天、23:30），也能点「现在检视一次」。到点后角色会先检查自己的文字人设、情境、说话风格、开场白、对话示例和记忆，只有在证据明确时才调整；每次最多修改 3 项，所有修改仍会进入「塑形」版本记录，可以撤销。潮汐应用会显示下一次回忆和下一次自我检视，并可现在执行、跳过、暂停或打开原设置。
@@ -17159,7 +17162,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=198;  /* 198：旧记忆浮现与定期自我检视 */
+const GUIDE_VER=199;  /* 199：机械狼假女巫与警徽解析 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -39660,7 +39663,9 @@ function wwBadgeEndorsementInfo(w){
   if(!w)return null;
   var hit=null;
   (w.rec||[]).slice().reverse().some(function(x){
-    var t=String(x&&x.t||''),m=t.match(/(?:警长\s*)?(\d{1,2})\s*号[^。]{0,28}?警徽[^。]{0,12}?(\d{1,2})\s*号/);
+    if(!x||x.tk)return false;
+    var t=String(x.t||'').trim();
+    var m=t.match(/^警长\s*(\d{1,2})\s*号\s*出局，警徽(?:移交)?给\s*(\d{1,2})\s*号[。.]?$/);
     if(!m)return false;
     hit={giver:Number(m[1]),recipient:Number(m[2]),day:Number(x.d)||0,text:t};
     return true;
@@ -39709,8 +39714,10 @@ function wwPublicReasoningBaselineText(w){
     '· 警徽流的定义是“接下来准备验的人的名单”：警徽流开A、B、C，就是宣称接下来按顺序验A、B、C；不是三人里选一个，也不是说A、B、C已经验完。看警徽流时必须先按这个定义理解，再评价前置位视野：首置位前面没有信息时，通常优先补警下或暂时无法通过发言判断的位置；警上后置位马上能听发言，过多占用验位会降低信息效率。已有前置发言时，先判断其中有没有这名验人位自己的查杀、同身份对跳者或已报金水；这些身份已固定，可以不重复点评。若还有身份未定的前置位却完全漏掉，会明显降低她的验人面，但不是单独翻牌证据。逐位说“偏好、一般、不好”只算完成基础职责，不能叫视野完整，也不加分；只有结合具体原话并说明怎样影响验人或票向，才算有质量的视野。',
     '· 两名验人位报同一目标、同一结果（尤其同一张金水）时，先手优势只是信息出现得更早，不是身份更真。后手已经在场听见先手报验后仍重复同一结果，信息增量确实为零，但这本身不能当狼点或主要投票理由；狼重复有被当场对照的风险，通常也不是高收益打法，只能按具体结构保留“狼故意复读”的世界线。不能因为后手而把先手写成更真。',
     '· 多人复述同一句“后手零新增”“先报更可信”只算同一份弱理由，不是多份独立证据。一条验人线若得到多人同口径支持、另一条暂时无人支持，可提示“可能存在冲锋/跟风结构”，应检查支持者是否各自给出独立事实；但不能因为人多就认定被支持者真，也不能因为另一边没人站就认定另一边假。',
+    '· 一个目标被全场多数一起投出时，只能说明这是群体票局结果。不能单独拿“某人也投了这个后来证明是好人的人”给她定罪；必须单独比较她是否最早带队、是否提供了独立理由、是否在关键轮次实际推动，还是只是跟随共同票。',
     '· 女巫救过谁只说明被救者是当夜狼刀目标，不能证明她是好人。狼队可以自刀；'+
       (wwBoard(w.count,w).mechanicwolf?'普通狼也可能误刀机械狼，银水必须同时保留这些世界线。':'本板没有机械狼，禁止用“误刀机械狼”解释银水或平安夜，只保留自刀、空刀、守卫等本板真实可能。'),
+    '· 自称女巫者报“我毒了X”，而当晚只死X一个人，只能说明这条说法与死亡结果兼容，不能证明毒药真的存在。狼刀本身就可能直接杀死X，假女巫也可以冒领狼刀死亡；守卫挡下另一刀、狼刀与毒口撞在同一人，也都只是待比较世界线。“主动跳女巫更像真的”“被查杀后才跳更像假的”仅能算听感，不能当验人级证据。',
     '· 被女巫毒死、夜里出局或被票出，都不自动证明阵营。主持人没有翻牌时，只能说“我判断她是狼/好人”，不能写成已知身份。',
     '· 上警只是表达愿意听发言或竞选，不要求每个上警者都跳通灵师/预言家。普通好人可以只上警听发言后退水。',
     '· 对跳验人时，一条未证实的世界线不能因为“刚好能解释对方为什么知道某身份”就被当成对方查验为假。目标本人先报出并确认某个具体身份时，这首先支持最先给出可验证结果的那条线；后来者说“我验到前者其实是另一种身份”，仍只是后来者的声明，必须比较世界线成本和独立证据。'
@@ -42631,6 +42638,133 @@ function wwPublicRoleResultKey(result){
   for(var i=0;i<keys.length;i++)if(WW_ROLE_NAME[keys[i]]===s)return keys[i];
   return '';
 }
+function wwMechanicWitchBehaviorData(p,w){
+  if(!p||!w||!wwIsPackWolf(p))return [];
+  var board=wwBoard(w.count,w);
+  if(!board||!board.mechanicwolf||!board.witch)return [];
+  var known={};known[p.uid]=1;wwWolfMates(p).forEach(function(q){if(q)known[q.uid]=1});
+  var knownSeq={};(w.players||[]).forEach(function(q){if(q&&known[q.uid])knownSeq[q.seq]=1});
+  var rows=wwPublicEventRows(w),votes=wwVoteHistoryRows(w),knife=wwWolfKnifeLedger(w);
+  var firstKnife=(knife||[]).filter(function(x){return x.finalTarget})[0]||null;
+  var byUid={};
+  rows.forEach(function(r){
+    if(!r||!r.p||known[r.p.uid]||wwClaimIdentityRoles(r.text,r.p.seq).indexOf('witch')<0)return;
+    var raw=String(r.text||'').replace(/([一二两三四五六七八九十]{1,3})\s*号/g,function(_,n){
+      var v=wwCnSeatNum(n);return v?String(v)+'号':n+'号';
+    });
+    var sm=raw.match(/(?:银水(?:是|为)?|解药(?:救(?:了|的是|起|过)?|救的是)|救(?:了|的是|起|过))\s*(\d{1,2})\s*号/);
+    var pm=raw.match(/(?:毒了|毒的(?:就)?是|毒死|毒口(?:是|为)?)\s*(\d{1,2})\s*号/);
+    if(!pm){
+      var pr=raw.match(/(\d{1,2})\s*号[^。！？!?；;\n]{0,18}(?:就是|是)?\s*(?:我|本人)\s*(?:毒|下毒)/);
+      if(pr)pm=[pr[0],pr[1]];
+    }
+    var x=byUid[r.p.uid];
+    if(!x){
+      x=byUid[r.p.uid]={p:r.p,score:0,reasons:[],texts:[],days:[],silver:0,silverDay:0,poison:0,poisonDay:0,
+        aligned:[],wolfSeerSupport:false,attackedWitch:false,distance:false};
+    }
+    if(x.texts.indexOf(raw)<0)x.texts.push(raw);
+    if(x.days.indexOf(Number(r.day))<0)x.days.push(Number(r.day));
+    if(sm&&sm[1]){
+      var ss=Number(sm[1]);
+      if(ss&&!x.silver){x.silver=ss;x.silverDay=Number(r.day)||0}
+    }
+    if(pm&&pm[1]){
+      var ps=Number(pm[1]);
+      if(ps&&!x.poison){x.poison=ps;x.poisonDay=Number(r.day)||0}
+    }
+  });
+  rows.forEach(function(r){
+    var x=r&&r.p?byUid[r.p.uid]:null;
+    if(!x)return;
+    var raw=String(r.text||'').replace(/([一二两三四五六七八九十]{1,3})\s*号/g,function(_,n){
+      var v=wwCnSeatNum(n);return v?String(v)+'号':n+'号';
+    });
+    if(x.texts.indexOf(raw)<0)x.texts.push(raw);
+    if(x.days.indexOf(Number(r.day))<0)x.days.push(Number(r.day));
+  });
+  var entries=Object.keys(byUid).map(function(k){return byUid[k]});
+  if(!entries.length)return [];
+  entries.forEach(function(x){
+    if(x.silver&&firstKnife&&Number(firstKnife.finalTarget)!==Number(x.silver)){
+      var firstTarget=wwPlayerByUidTarget(w,Number(firstKnife.finalTarget)),silverTarget=wwPlayerByUidTarget(w,x.silver);
+      if(firstTarget&&silverTarget){
+        x.score+=5;
+        x.reasons.push('第 '+firstKnife.day+' 夜狼队实际刀 '+wwTag(firstTarget)+'，她却声称首夜解药救 '+wwTag(silverTarget)+
+          '并把'+wwTag(silverTarget)+'报成银水。真女巫使用解药时，银水应对应狼队真实刀口；这份银水与你们的私有刀口冲突。');
+      }
+    }
+    if(x.poison&&x.poisonDay){
+      var k=null;
+      (knife||[]).forEach(function(q){if(q&&q.finalTarget&&Number(q.day)<=Number(x.poisonDay))k=q});
+      if(k&&Number(k.finalTarget)===Number(x.poison)){
+        var pt=wwPlayerByUidTarget(w,x.poison);
+        if(pt){
+          x.score+=4;
+          x.reasons.push('她声称第 '+x.poisonDay+' 天前后毒了 '+wwTag(pt)+'，而狼队第 '+k.day+' 夜实际最终刀口正是 '+wwTag(pt)+
+            '。毒口与狼刀死亡重合只能说明兼容，不能证明她真有那瓶毒；也可能是狼刀已造成死亡后，假女巫冒领死因。');
+        }
+      }
+    }
+    var ownVotes=votes.filter(function(v){return Number(v.voter)===Number(x.p.seq)});
+    ownVotes.forEach(function(v){
+      var pack=votes.filter(function(q){return Number(q.day)===Number(v.day)&&knownSeq[q.voter]});
+      if(pack.length<2)return;
+      var counts={},top=0,topTarget=0;
+      pack.forEach(function(q){counts[q.target]=(counts[q.target]||0)+1;if(counts[q.target]>top){top=counts[q.target];topTarget=q.target}});
+      var target=wwPlayerByUidTarget(w,Number(v.target));
+      if(!target||known[target.uid]||topTarget!==Number(v.target)||top<Math.min(2,pack.length))return;
+      if(!x.aligned.some(function(q){return q.day===v.day}))x.aligned.push({day:v.day,target:Number(v.target),packCount:top});
+      var attack=false;
+      rows.forEach(function(r){
+        if(!r||!r.p||!known[r.p.uid]||Number(r.day)!==Number(v.day))return;
+        attack=attack||String(r.text||'').split(/[。！？!?；;\n]+/).some(function(c){
+          return wwMentionsSeq(c,x.p.seq)&&/(?:假|不信|可疑|拆|问题|不认|不喝|狼)/.test(c);
+        });
+      });
+      if(attack)x.distance=true;
+    });
+    if(x.aligned.length){
+      var n=Math.min(3,x.aligned.length);
+      x.score+=n*2;
+      x.reasons.push(x.aligned.slice(0,4).map(function(q){
+        return 'D'+q.day+'与'+q.packCount+'只已知小狼同投'+q.target+'号';
+      }).join('；')+'。这不是一次共同票，而是连续和狼队实际票口对齐。');
+    }
+    var claims=(wwSeerCommitmentLedger(w).claims||[]).filter(function(c){
+      return c&&c.p&&known[c.p.uid]&&!c.retractedDay;
+    });
+    claims.forEach(function(c){
+      var hit=x.texts.some(function(t){
+        if(!wwMentionsSeq(t,c.p.seq))return false;
+        if(/(?:不站|不信|假通灵|假预言|不是真)/.test(t))return false;
+        return /(?:站|信|支持|封神|唯一真|真通灵|真预言|跟.*走)/.test(t);
+      });
+      if(hit&&!x.wolfSeerSupport){
+        x.wolfSeerSupport=true;
+        x.score+=2;
+        x.reasons.push('她公开支持已知小狼 '+wwTag(c.p)+' 的通灵/预言线，而这条线对你是已知假验。');
+      }
+    });
+    if(x.distance){
+      x.score+=1;
+      x.reasons.push('有已知小狼公开质疑她，却没有实际投她；她与这些狼最终投了同一个外置目标。这更像狼队切割烟幕，公开攻击不能替她洗白。');
+    }
+  });
+  entries.forEach(function(x){
+    entries.forEach(function(q){
+      if(q===x)return;
+      if(x.texts.some(function(t){return wwMentionsSeq(t,q.p.seq)&&/(?:假女巫|穿.*女巫|不是女巫|女巫.*假|女巫.*狼|狼.*女巫)/.test(t)})){
+        x.attackedWitch=true;
+      }
+    });
+    if(x.attackedWitch){
+      x.score+=1;
+      x.reasons.push('她公开攻击了另一名女巫声明者。程序不替小狼判断谁是真女巫；这只是一条团队行为线索，仍需结合私有刀口自行判断。');
+    }
+  });
+  return entries.filter(function(x){return x.score>=5});
+}
 /* 只把公开发言和票型拼成候选，不读取 mechanicalwolf 的真实身份。 */
 function wwMechanicMateInferenceData(p,w){
   w=w||V.ww;
@@ -42699,6 +42833,16 @@ function wwMechanicMateInferenceData(p,w){
       }
     }
   }
+  wwMechanicWitchBehaviorData(p,w).forEach(function(x){
+    var hit=byUid[x.p.uid];
+    if(!hit){
+      hit=byUid[x.p.uid]={p:x.p,score:x.score,evidenceRole:'witch',evidenceDay:Number((x.days||[]).slice(-1)[0])||0,reasons:[],witchBehavior:true};
+    }else{
+      hit.score=Math.max(hit.score,x.score);
+      hit.witchBehavior=hit.witchBehavior||true;
+    }
+    (x.reasons||[]).forEach(function(reason){if(reason&&hit.reasons.indexOf(reason)<0)hit.reasons.push(reason)});
+  });
   var candidates=Object.keys(byUid).map(function(k){return byUid[k]});
   candidates.sort(function(a,b){return b.score-a.score});
   candidates.forEach(function(x){x.level=x.score>=6?'high':'medium'});
@@ -42720,9 +42864,16 @@ function wwMechanicMateInferenceText(p,w){
     L.push('· 你的已知狼队友 '+d.knownMedium.map(wwTag).join('、')+' 公开自称过通灵师；这条身份线必然是假的。不要因为它也是“通灵师”就忽略另一条更完整的公开验人结果。');
   if(d.candidates.length){
     d.candidates.slice(0,3).forEach(function(x){
-      L.push('· '+(x.level==='high'?'高优先':'可能')+'机械狼候选 '+wwTag(x.p)+'：'+x.reasons.join(' ')+
-        '如果她学过'+ (WW_ROLE_NAME[x.evidenceRole]||x.evidenceRole)+'，就会立即知道真正该身份玩家的号码。'+
-        (x.level==='high'?'她已经不能再按普通好人或普通刀口处理；后续夜间不要优先刀她。':'这只是候选，仍要比较其他身份线。'));
+      if(x.witchBehavior){
+        L.push('· '+(x.level==='high'?'高优先':'可能')+'隐藏机械狼／假女巫候选 '+wwTag(x.p)+'：'+x.reasons.join(' ')+
+          '程序不替你判断哪名女巫声明者是真的；但从你的私有刀口和她的团队行为看，她已经不能继续被默认成“真女巫”或普通被骗好人。'+
+          '公开发言只能使用银水矛盾、票型和公开站边，不能直接说“我知道狼队昨夜刀了谁”。'+
+          (x.level==='high'?'后续夜间不要优先把她当普通好人刀口，也要比较她是不是你们正在保护或做切割的隐藏队友。':'这只是候选，仍需结合后续药账和票型。'));
+      }else{
+        L.push('· '+(x.level==='high'?'高优先':'可能')+'机械狼候选 '+wwTag(x.p)+'：'+x.reasons.join(' ')+
+          '如果她学过'+ (WW_ROLE_NAME[x.evidenceRole]||x.evidenceRole)+'，就会立即知道真正该身份玩家的号码。'+
+          (x.level==='high'?'她已经不能再按普通好人或普通刀口处理；后续夜间不要优先刀她。':'这只是候选，仍要比较其他身份线。'));
+      }
     });
   }else{
     L.push('· 当前没有足够公开证据锁定机械狼。首夜误刀机械狼是允许的，但出现精确身份碰撞后必须重新判断，不能一直把她当外置好人。');
