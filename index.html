@@ -16708,6 +16708,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-05 · 警徽流争议与死亡推断】
+狼人杀里批评警徽流选点“省事、浪费、看脸色改”时，现在只把质疑者原话、此前与当前警徽流、两次计划之间新增的公开发言以及被验目标是否翻牌列给 AI，由 AI 自己判断，不再由程序直接判定质疑成立或不成立。通灵师/预言家报查杀，或通灵师报出另一名玩家的表面身份为“通灵师”（机械通灵线）时，会加载自称边界卡：被查杀者说“我是村民”或同身份目标说“我不是通灵师/预言家”都只是口头自述，不能独立验证或推翻发验者。每个新白天只要出现夜死，还会提示死亡推断边界：除非主持人翻牌或明确公开身份，否则不能只因为谁死了就判死者是好人或狼人，也不能只因为一条验人线的起跳者死了就直接判另一条为真或假。
+
 【最近更新 · 2026-12-05 · 查杀回应、首日定序与争议核验】
 狼人杀里，报“X号查杀”而X号自称村民，只算X号否认查杀，不能把“村民底牌”当成已确认事实。即使发验者是真的、X号确实是狼，狼也会自称村民；没有主持人翻牌或独立精确结果时，必须同时保留发验者真假两个方向。多人重复“查杀撞村民”仍只算同一条条件说法，不能变成多份证据。警长定序的高优先级验人含义从第二天开始：D1竞选后的普通发言没有第二次验人，不能把当天警徽流目标当成已验出的金水或查杀；D2起，上一白天公开、已经跨过一夜的计划目标排前仍是查杀信号、排后仍是金水信号。争议核验现在会跳过“我没说X聊爆、谁说成、别曲解、收回”等否定和纠正句，没有真实公开指控时不会让 AI 自己补一句再辟谣。连续投狼、投出多个狼不再能反推“只有机械狼才会这样”；场上还有未公开的最后神职时，好人也不在公屏主动列出“最后一个神在几号到几号”。
 
@@ -17168,7 +17171,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=201;  /* 201：查杀回应、首日定序与争议核验 */
+const GUIDE_VER=202;  /* 202：警徽流争议与死亡推断 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36690,7 +36693,7 @@ function wwBadgeFlowStrategy(w,x){
   };
 }
 function wwBadgeFlowSequenceFromText(txt){
-  var s=String(txt||''),re=/(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为)?\s*(?:[:：，,])?\s*(\d{1,2}(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2})*)/g;
+  var s=String(txt||''),re=/(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*(\d{1,2}(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2})*)/g;
   var m,best=null,bestScore=-99;
   while((m=re.exec(s))){
     var prefix=s.slice(Math.max(0,m.index-80),m.index);
@@ -40428,33 +40431,111 @@ function wwKillResponseBoundaryText(w){
   var rows=wwPublicEventRows(w),hit=null;
   claims.some(function(c){
     return (c.checks||[]).some(function(x){
-      if(!wwCheckResultIsWolf(x.result))return false;
+      var isWolf=wwCheckResultIsWolf(x.result);
+      var sameRole=!!(wwBoard(w.count,w).medium&&/通灵师/.test(String(x.result||'')));
+      if(!isWolf&&!sameRole)return false;
       var target=wwPlayerByUidTarget(w,Number(x.seq));
       if(!target)return false;
-      var sourceIdx=-1;
+      var sourceIdx=-1,sourceDay=0;
       rows.forEach(function(r){
-        if(String(r.ref||'')===String(x.ref||c.ref||''))sourceIdx=Number(r.idx);
+        if(String(r.ref||'')===String(x.ref||c.ref||'')){
+          sourceIdx=Number(r.idx);
+          sourceDay=Number(r.day)||0;
+        }
       });
       if(sourceIdx<0)return false;
       var reply=rows.filter(function(r){
-        return r&&r.uid===target.uid&&Number(r.idx)>sourceIdx&&wwDirectVillagerClaim(r.text,target.seq);
+        if(!r||r.uid!==target.uid||Number(r.idx)<=sourceIdx)return false;
+        var t=String(r.text||'');
+        return wwDirectVillagerClaim(t,target.seq)||
+          /(?:我|本人|本宫|朕|孤|老夫|老娘|老子)[^。！？!?；;\n]{0,20}(?:不是|并非|不是真的|不是真)[^。！？!?；;\n]{0,10}(?:通灵师|预言家)/.test(t)||
+          wwClaimIdentityRoles(t,target.seq).length>0;
       }).slice(-1)[0];
-      if(!reply)return false;
-      hit={checker:c.p,target:target,checkRef:x.ref||c.ref||'公开报验',replyRef:reply.ref,replyDay:Number(reply.day),replyIdx:Number(reply.idx)};
+      hit={checker:c.p,target:target,result:String(x.result||''),sameRole:sameRole,checkRef:x.ref||c.ref||'公开报验',
+        reply:reply||null,claimDay:sourceDay||Number(x.day)||0,claimIdx:sourceIdx};
       return true;
     });
   });
   if(!hit)return '';
   var reused=rows.some(function(r){
-    return r&&Number(r.idx)>hit.replyIdx&&Number(r.day)>=Number(w.day)-1&&
-      /(?:查杀|狼人)[^。！？!?；;\n]{0,34}(?:自称|底牌|村民|对不上|撞)|(?:拿不出|对不上|撞)[^。！？!?；;\n]{0,24}(?:底牌|查杀|村民)/.test(String(r.text||''));
+    return r&&Number(r.idx)>hit.claimIdx&&Number(r.day)>=Number(w.day)-1&&
+      /(?:查杀|狼人|通灵师)[^。！？!?；;\n]{0,38}(?:自称|底牌|村民|不是|对不上|撞|顶回|顶穿|推翻)|(?:拿不出|对不上|撞|否认)[^。！？!?；;\n]{0,26}(?:底牌|查杀|村民|通灵师)/.test(String(r.text||''));
   });
-  if(hit.replyDay!==Number(w.day)&&!reused)return '';
-  return '【查杀回应边界】'+wwTag(hit.checker)+'在 '+hit.checkRef+' 报 '+wwTag(hit.target)+' 为查杀；'+
-    wwTag(hit.target)+'在 '+hit.replyRef+' 自称村民。\n'+
-    '· 这只是目标否认查杀，不是已经确认她的村民底牌。若 '+wwTag(hit.checker)+' 是真验人、'+wwTag(hit.target)+
-    ' 确实是狼，狼同样会自称村民，所以不能写“发验者拿不出对上目标底牌的东西”或“查杀撞村民所以发验者为假”。\n'+
-    '· 可以写“若相信目标真是村民，则发验者是假验”，但必须同时保留“发验者真、目标狼作出同样否认”的世界线。多人重复这条仍只算同一条条件说法，不能升级成硬证据或主票理由。';
+  if(hit.claimDay&&hit.claimDay<Number(w.day)-1&&!reused)return '';
+  var resultLabel=hit.sameRole?('表面身份='+hit.result+'（本板可对应机械通灵师）'):('结果='+hit.result);
+  var replyText=hit.reply
+    ?(wwTag(hit.target)+'在 '+hit.reply.ref+' 公开说：「'+wwClipSpeech(hit.reply.text,140,60)+'」。')
+    :(wwTag(hit.target)+'目前还没有在报验后公开回应。');
+  var out='【被查杀/同身份对象的自称边界】'+wwTag(hit.checker)+'在 '+hit.checkRef+' 报 '+wwTag(hit.target)+resultLabel+'；'+replyText+'\n'+
+    '· 被查杀者的“我是村民”、同身份目标的“我不是通灵师/预言家”，都只是本人公开自述，不是身份事实；口头否认或承认不能独立验证、推翻发验者，也不能直接证明目标阵营。可以分析回应时点、具体事实和前后矛盾，但不能把一句口头自称当成翻牌事实。';
+  if(hit.sameRole)out+='\n· 本板通灵师看到的是表面身份；如果目标其实是学过通灵师的机械狼，表面仍可能是“通灵师”，本人也会继续否认实际通灵身份。';
+  return out;
+}
+function wwBadgePlanCritiqueFactsText(w){
+  if(!w)return '';
+  var rows=wwPublicEventRows(w),claims=(wwSeerCommitmentLedger(w).claims||[]).filter(function(c){return c&&c.p&&!c.retractedDay});
+  if(!claims.length)return '';
+  var critique=null;
+  for(var ci=0;ci<claims.length&&!critique;ci++){
+    var cl=claims[ci];
+    rows.slice().reverse().some(function(r){
+      if(!r||Number(r.day)<Number(w.day)-1)return false;
+      var t=String(r.text||'');
+      if(!wwMentionsSeq(t,cl.p.seq)||!/(?:警徽流|徽流|验人选点|验位)/.test(t)||
+        !/(?:省事|浪费(?:一验|验)|白验|看[^。！？!?；;\n]{0,4}脸色|一轮[^。！？!?；;\n]{0,12}(?:改|翻)|刚[^。！？!?；;\n]{0,8}(?:就)?改|来回改|改得太快|改口[^。！？!?；;\n]{0,8}(?:徽|验))/.test(t))return false;
+      critique={row:r,claim:cl};return true;
+    });
+  }
+  if(!critique)return '';
+  var plans=wwBadgeFlowPlanRows(w).filter(function(x){return x&&x.p&&x.p.uid===critique.claim.p.uid});
+  plans.sort(function(a,b){return Number(a.row.idx)-Number(b.row.idx)});
+  var L=['【警徽流争议 · 原话与时间线】',
+    '· '+wwTag(critique.row.p)+'在 '+critique.row.ref+' 说：「'+wwClipSpeech(critique.row.text,220,100)+'」。'];
+  plans.slice(-2).forEach(function(x,i){
+    var flow=wwBadgeFlowSequenceFromText(x.row.text)||[];
+    L.push('· '+(i===plans.slice(-2).length-1?'当前公开计划':'此前公开计划')+'：'+x.row.ref+
+      (flow.length?('，警徽流 '+flow.join('、')+'号'):'，未解析出明确顺验')+'。原话：「'+wwClipSpeech(x.row.text,180,80)+'」');
+  });
+  if(plans.length>=2){
+    var a=plans[plans.length-2],b=plans[plans.length-1];
+    var between=rows.filter(function(r){return r&&Number(r.idx)>Number(a.row.idx)&&Number(r.idx)<Number(b.row.idx)});
+    if(between.length){
+      L.push('· 两次计划之间新增的公开内容：'+between.slice(-4).map(function(r){
+        return wwTag(r.p)+' '+r.ref+'「'+wwClipSpeech(r.text,72,30)+'」';
+      }).join('；'));
+    }else{
+      L.push('· 两次计划之间没有解析到新的公开发言。');
+    }
+  }
+  var targets=[],seen={};
+  plans.forEach(function(x){
+    (wwBadgeFlowSequenceFromText(x.row.text)||[]).forEach(function(seq){if(seq&&!seen[seq]){seen[seq]=1;targets.push(seq)}});
+  });
+  if(targets.length){
+    L.push('· 计划目标当前公开状态：'+targets.slice(0,6).map(function(seq){
+      var p=wwPlayerByUidTarget(w,seq);
+      if(!p)return seq+'号（未知）';
+      var flip=wwPublicConfirmedFlip(w,p);
+      return wwTag(p)+'（'+(flip?('已翻牌为'+flip.label):'未翻牌')+'）';
+    }).join('、')+'。');
+  }
+  L.push('· 以上只列原话、计划变化和中间新增内容，不替判断这项质疑是否成立。请回到完整原话，自己判断选点有没有信息价值、改验有没有明显的新事实依据。');
+  return L.join('\n');
+}
+function wwDeathInferenceBoundaryText(w){
+  if(!w)return '';
+  var byDay={};
+  try{byDay=wwMvpNightDeathSeats(w.log)||{}}catch(e){byDay={}}
+  var deathSeats=byDay[Number(w.day)]||[];
+  var deaths=deathSeats.map(function(seq){return wwPlayerByUidTarget(w,seq)}).filter(Boolean);
+  if(!deaths.length)return '';
+  var status=deaths.map(function(p){
+    var flip=p?wwPublicConfirmedFlip(w,p):null;
+    return p?(wwTag(p)+(flip?('（已翻牌为'+flip.label+'）'):'（未翻牌）')):'死者';
+  }).join('、');
+  return '【本夜死亡推断边界】本夜公开出局：'+status+'。\n'+
+    '· 只有主持人翻牌或明确公开身份事实，才能直接认定死者是好人、狼人或某个具体身份。未翻牌时，死亡本身不能说明阵营，也不能只因为谁死了就直接判谁是好人或谁是狼。\n'+
+    '· 同样不能只因为某条验人线的起跳者死了，就直接判另一条验人线的起跳者为真或为假。先保留狼刀、女巫毒、技能致死、自刀或空刀等当时本板可能的世界线，再结合死者原话、毒口、技能结果、票型和实际接徽判断。';
 }
 function wwLateGodExposureGuardText(w,p){
   if(!w||!p||p.isUser||wwIsWolf(p))return '';
@@ -40595,6 +40676,10 @@ function wwDisputeRecordText(w,p,forVote){
   else if(seerClaims>=3)L.push('· 当前有三条及以上验人线：被查杀者能排除查杀她的线，但仍需在其余多条线中分辨，不能直接认定某一条一定真。');
   var killResponse=wwKillResponseBoundaryText(w);
   if(killResponse)L.push(killResponse);
+  var planFacts=wwBadgePlanCritiqueFactsText(w);
+  if(planFacts)L.push(planFacts);
+  var deathBoundary=wwDeathInferenceBoundaryText(w);
+  if(deathBoundary)L.push(deathBoundary);
   if(found.length){
     found.slice(0,4).forEach(function(x){
       var speakers={},names=[];
