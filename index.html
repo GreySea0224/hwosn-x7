@@ -16708,6 +16708,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-05 · 搏杀边界与撕徽世界线】
+狼人杀里，“搏杀通灵师/搏杀预言家”现在要求起跳者在目标前面，而且她起跳时场上还没有另一名同职业验人位先起跳。前一通灵已经起跳后，第二名起跳者再查杀更后置目标，只会明确标成普通后置查杀，不再误算成搏杀。验人警长夜里出局并撕徽时，会列清改验外置位、最新目标为狼或死者、没有合适接徽人、临时改交、狼警做局和真验线承诺冲突几条世界线，不能用“真通灵不会撕徽”直接判假或狼，也不能把原计划目标自动判狼。发言和投票还补紧了三条边界：连续平安不能反证某条验人线必真；“被查杀后不跳神只盘逻辑”不能单独证明好人；“连续投狼、狼不会这么送”不能单独洗白。承认自己说满只削弱那条推理，仍要看她是否继续拿它推票和有无其他硬矛盾。
+
 【最近更新 · 2026-12-05 · 金水独立、最后表水与猎人复盘】
 狼人杀金水现在可以独立怀疑任何人、提出不同狼坑或建议改验，意见不同不再算反水。D1普通发言如果前三条核心理由已经被多人说透，后续 AI 最多一句认同，再自由补充任何新内容；没有新内容就短说票向。警长固定末置位时，被公开计划验的目标会收到最后表水提醒：好人可表水并在必要时亮身份，狼人必须提前组织防守、反打和伪造身份预案。两个警徽流同时排到同一人只算重合验位，不是狼人证据。夜里出局的验人警长已经拿到当夜查验，交徽或撕徽发生在天亮后，不能说“还没验就死了”；引用旧轮次原话时也会把真实原句放出来核对。猎人开枪前会明确排除“谁踩我就枪谁”的报复式理由，赛后新增「查看猎人开枪思路」，可查看开枪者、枪口、世界线、判断和不开枪原因。
 
@@ -17174,7 +17177,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=203;  /* 203：金水独立、最后表水与猎人复盘 */
+const GUIDE_VER=204;  /* 204：搏杀边界与撕徽世界线 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36640,7 +36643,7 @@ function wwBadgeFlowPlanRows(w){
     });
   }catch(e){}
   return wwPublicEventRows(w).filter(function(r){
-    if(!r||!/(?:警徽流|接徽|递徽|警徽给)/.test(r.text))return false;
+    if(!r||!/(?:警徽流|接徽|递徽|警徽给|下一验|下一轮验|继续(?:按上次)?顺验|接着验|继续验)/.test(r.text))return false;
     var direct=wwClaimIdentityRoles(r.text,r.p.seq).indexOf(claimRole)>=0;
     var earlier=activeClaim[r.uid];
     return direct||!!(earlier&&!earlier.retractedDay);
@@ -36696,7 +36699,7 @@ function wwBadgeFlowStrategy(w,x){
   };
 }
 function wwBadgeFlowSequenceFromText(txt){
-  var s=String(txt||''),re=/(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*(\d{1,2}(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2})*)/g;
+  var s=String(txt||''),re=/(?:(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验|继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2})*)/g;
   var m,best=null,bestScore=-99;
   while((m=re.exec(s))){
     var prefix=s.slice(Math.max(0,m.index-80),m.index);
@@ -36721,7 +36724,7 @@ function wwBadgePlanTargetFromText(txt){
   if(flow.length)return flow[0];
   var clauses=String(txt||'').split(/[。！？!?；;\n]+/);
   for(var i=clauses.length-1;i>=0;i--){
-    var m=clauses[i].match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|准备|计划)[^。！？!?；;\n]{0,24}?(?:验|查验|摸)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
+    var m=clauses[i].match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|下一验|下一轮验|准备|计划|继续(?:按上次)?顺验)[^。！？!?；;\n]{0,24}?(?:验|查验|摸|顺验)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
     if(m)return Number(m[1])||0;
   }
   return 0;
@@ -36764,7 +36767,7 @@ function wwBadgePlannedVerifyFromText(txt){
   for(var i=clauses.length-1;i>=0;i--){
     var c=clauses[i];
     if(/(?:昨晚|昨夜|已经验|验到|验了|查验结果)/.test(c)&&!/(?:今晚|今夜|明晚|准备|计划|改验)/.test(c))continue;
-    var m=c.match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|准备|计划)[^。！？!?；;\n]{0,32}?(?:验|查验|摸)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
+    var m=c.match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|下一验|下一轮验|准备|计划|继续(?:按上次)?顺验)[^。！？!?；;\n]{0,32}?(?:验|查验|摸|顺验)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
     if(m)return Number(m[1])||0;
   }
   return 0;
@@ -40615,7 +40618,7 @@ function wwSheriffNightCheckTimelineText(w){
   return '【警长夜间验人与死亡时间线】'+wwTag(hit.claim.p)+'在 '+hit.plan.row.ref+' 公开计划下一验为 '+
     hit.flow.slice(0,3).map(function(x){return x+'号'}).join('、')+'；本夜 '+wwTag(hit.claim.p)+' 出局，'+outcome+'。\n'+
     '· 夜里先进行通灵/预言查验，天亮才公布死者并处理警徽。夜里出局的验人警长在交徽或撕徽时已经拿到当夜结果，因此不能说“她还没验到目标就死了”。\n'+
-    '· 若你暂按她这条验人线为真，实际交徽或撕徽可以对上她事前公开的分支，这是高优先级线索，但不是主持人翻牌。若她在前一天白天先被放逐，才属于计划当夜的验人没有发生。';
+    '· 若你暂按她这条验人线为真，实际接徽落点可以用来对照事前分支；若实际撕徽，则不能从公开结果确认当夜验到的究竟是谁。撕徽允许改验外置位、最新目标为狼/死者、没有合适接徽人等世界线，不能仅凭撕徽判她假或狼。若她在前一天白天先被放逐，才属于计划当夜的验人没有发生。';
 }
 function wwRoundQuoteAuditText(w){
   if(!w)return '';
@@ -40852,11 +40855,14 @@ function wwSpeakTask(p,base){
     '不能把“我只看到摘录”当结论，也不能在没有本人原句时虚构她说过接受狼队、认狼或收队的话。\n'+
     '【备选不是承诺】公开说“今晚守A或自守”“验A或B”“票A或B”只是列了两个可选方案，不是承诺必须选A。最后选择其中任一项都正常；例如自守和A夜间被刀完全相容，不能说这是“对不上”。只有明确说“绝不改、只做A、锁死A”才按锁死的承诺核对。\n'+
     '【守卫与平安夜】守中狼刀是实际收益，不能因为“刚好守中、连续守中、平安夜来得巧、过程太完整”就怀疑守卫或把她挂起来。没有规则、时间线、真实盾口或票型硬冲突时，守中只能提高她的守卫面。机械狼可能学到守卫，可以保留这条反线，但不能每个平安夜都用“太巧”重复踩她。\n'+
+    '【平安夜不能反证验人线】出现连续平安时，女巫药、守卫守人、狼人空刀等都可能造成平安；可以说哪条解释更顺，不能把“平安夜只能是某人守住某位通灵”当成已确认事实，再用它反证该通灵一定为真。猜测说得过满可以作为听感或降低该条推理的权重，但不是翻牌证据。\n'+
     '【空刀权重】狼空刀首先损失一次正常刀人机会，是少数战术，不是和守中差不多的默认分支。只有空刀能立刻制造关键抗推、伪造关键身份线并在随后马上赢时，才明显提高概率；好人领先、狼队必须追轮次时尤其要降低权重。没有具体收益时，把它写成低概率反线，不要反复说“守中或者空刀，两边都有可能”。\n'+
-    '【身份亮不亮】被查杀的好人可以先靠逻辑自证，不必立刻公开真实神职。守卫第一轮藏身份、因局势需要下一轮才跳，不自动是前后矛盾；重点看守人时间线、公开盾口、有无对跳和实际结果。只有临出局仍不亮导致轮次损失，才讨论策略得失，不能倒推成狼。\n'+
+    '【身份亮不亮】被查杀的好人可以先靠逻辑自证，不必立刻公开真实神职。守卫第一轮藏身份、因局势需要下一轮才跳，不自动是前后矛盾；重点看守人时间线、公开盾口、有无对跳和实际结果。只有临出局仍不亮导致轮次损失，才讨论策略得失，不能倒推成狼。反过来，“被查杀后没有跳神、只盘逻辑”也只是没有亮身份，不能单独证明她是好人；仍要比较表水质量、狼坑、票向，以及真查杀、狼查杀狼、好人被抗推几条世界线。\n'+
     '【技能结果不是一句自述就作废】舞池、守人、毒口和查验都只有本人掌握原始行动，所以不能当成主持人翻牌；但也不能因此把“全是自述”直接当狼点。要比较她每次公开的池子/目标与随后死亡名单是否对得上、有没有对跳、后续结果是否持续自洽。结果完全相符只能提高可信度，不能单独证明；结果冲突才是问题。玩家不能公开知道真实死因时，不要把某一条死因说成已经确认。\n'+
     '【警徽流改验】真验人位可以根据新信息改验，但改离上次公开警徽流时，必须明确说“原计划验A，我改验B，因为……”，并同步给出新的接徽分支。不能悄悄验到外置位后再突然套一套新计划。其他玩家只能按最后一次完整公开的计划理解；没有解释的改验只降低信息清晰度，不自动判狼。\n'+
-    '【人数先列座】判断村民、神职或狼坑是否超数时，先列出具体座位再数，不能凭印象说“超过坑位”。';
+    '【人数先列座】判断村民、神职或狼坑是否超数时，先列出具体座位再数，不能凭印象说“超过坑位”。\n'+
+    '【投狼不能保证好人】连续投狼、准确票出狼可以作为弱到中等的好人面，但“狼不会这么送、狼不会卖队友”只是概率判断，不能当护身符，也不能单独洗白或用于主票。狼会倒钩、分票、卖队友和追轮次；出现新的硬矛盾时，仍按硬矛盾判断。\n'+
+    '【承认说满不等于洗白】某人承认自己把一条推断说满了，可以降低这条推断本身的可信度，但不能因为她口头承认过就把整轮表现清零。还要看她是否继续拿同一条猜测推票，以及有没有其他规则、时间线、票型或承诺冲突。';
   var fairness=wwStanceFairnessText(V.ww,p);
   var seerContest=wwActiveSeerClaimCount(V.ww)>1;
   var baitHint=wwGoodWolfBaitText(V.ww,p);
@@ -41900,7 +41906,13 @@ function wwBadgeOutcomeAuditText(w){
     if(!m)return false;
     hand={seq:Number(m[1]),day:Number(x.d)||0,text:String(x.t||'')};return true;
   });
-  if(!hand)return '';
+  var tearDay=0;
+  (w.rec||[]).slice().reverse().some(function(x){
+    if(!x||!/撕毁警徽|警徽已撕毁/.test(String(x.t||'')))return false;
+    tearDay=Number(x.d)||0;return true;
+  });
+  var torn=!!w.badgeGone&&!hand&&(!tearDay||Number(w.day)===tearDay);
+  if(!hand&&!torn)return '';
   var goodTo=plan.good&&Number(plan.good.recipient)||0;
   var wolfTo=plan.wolf&&Number(plan.wolf.recipient)||0;
   var targetP=wwPlayerByUidTarget(w,plan.target),targetTag=targetP?wwTag(targetP):plan.target+'号';
@@ -41914,6 +41926,12 @@ function wwBadgeOutcomeAuditText(w){
   var head='【警徽实际落点审查（程序核对）】'+wwTag(plan.row.p)+'在 D'+plan.row.day+
     ' 的公开警徽流是：'+plan.target+'号好→'+(goodTo?goodTo+'号接徽':'未报')+
     '；'+plan.target+'号狼→'+(wolfTo?wolfTo+'号接徽':'撕徽/未报')+'。';
+  if(torn){
+    return head+'实际处理为撕毁警徽，没有通过公开接徽人明确传出“'+plan.target+'号好或狼”的单一结果。'+
+      '这只能保留几类世界线：最近一夜改验了原计划外的人并得到不便传递或默认撕徽的结果；最新目标是狼、死者或没有合适接徽人；她临时改变了对谁可接徽的判断；她是悍跳或狼警做局；也可能是真验线的公开承诺与实际处理出现未解释冲突。'+
+      '如果她生前明确承诺把徽交给某个仍存活的人，实际撕徽是一处需要比较的疑点，但单独一处疑点不能判她一定是假验或狼人，也不能把原计划首位或后续目标自动判狼，更不能反过来证明另一条验人线为真。'+
+      '应把撕徽与最新改验、当时仍可用的接徽目标、前后票向和后续行为一起比较；不能再用“真通灵不会撕徽”一句直接翻牌。';
+  }
   if(goodTo&&hand.seq===goodTo&&hand.seq!==wolfTo){
     return head+'实际警徽交给 '+hand.seq+'号，落在“'+plan.target+'号好”分支。'+
       '这表示传徽者在表达对'+targetTag+'的认可，但不是主持人翻牌，也不能反过来证明传徽者一定是真预言家。';
@@ -42419,7 +42437,7 @@ function wwSysFor(p,task){
   if(!wwIsWolf(p))L.push('【反深水狼】多人重复同一理由不是独立证据。投已经必出的狼队友只算低价值好人面；早先帮狼拿警徽、送真预等污点，不会因后来投几个已必出的狼自动洗白。'+
     '连续投狼是正面线索，可被新的硬矛盾推翻，但不能只凭“狼也可能卖队友”就反向清零。先看谁从好人互打中获利。'+
     '票型不是身份定论：狼会冲好人，也会卖队友做身份。不能因为“狼公开推过她”就反推她是好人，也不能因为“她投过狼”就直接洗白。'+
-    '\n【好人硬检查】“狼不会这么送、查杀力度过高、没必要冒这个险”只能算弱概率，不能单独排除某条世界线；狼也不知道预言家当夜会验谁，误撞和配合失误都可能发生。'+
+    '\n【好人硬检查】“狼不会这么送、查杀力度过高、没必要冒这个险”只能算弱概率，不能单独排除某条世界线；狼也不知道预言家当夜会验谁，误撞和配合失误都可能发生。被查杀后不亮神只算没有亮身份，不单独证明好人；连续平安也不能反证某条验人线必真。某人承认自己说满了，只能削弱那条推理，仍要看她是否继续拿它推票和有无其他硬矛盾。'+
     (wwBoard(w.count,w).nightmare?'报被梦魇恐惧导致当夜没有验人或技能结果，本身不是狼点；没有同夜记录或规则矛盾时，不能只因为没有结果就票她，更不能把“没报出结果”当查验造假。':'')+
     '候选若是单边报出本板实际存在的神职且无对跳，不能仅凭发言差、站错边、旧票型或没结果投她；必须有规则、时间线或技能结果的硬冲突，否则先保留。');
   L.push('【代跳与首验】首验可盲选；理由牵强只是弱理由，引用白天信息解释首夜选人则是硬矛盾。'+
@@ -48617,7 +48635,7 @@ function wwBountySeerRuleText(){
     '①若只剩A、B两个候选尚未发言，A若是狼且知道B不是队友，B就大概率是必须上警的真验人位；②若A、B、C中A、B为狼，A可跳过队友B直接查杀C。'+
     '这两种都不是盲赌目标是不是女巫、猎人等强神，而可能是通过位置排除锁定真预后“搏杀预言家”。预言家没有女巫、猎人、骑士那种立即自证技能，被查杀后起跳还容易先背上“被查杀才跳”的怀疑，所以狼搏杀真预的收益很高，不能反过来把“敢查杀”直接当起跳者为真的证据。'+
     '若起跳者身后还有人迅速保她、却完全不盘“起跳者若狼、被查杀者若真预”，应同时提高搏杀狼＋冲锋狼联动线。'+
-    '【搏杀预言家的硬边界】只有“起跳者在目标前面，且发查杀时目标尚未起跳”才可能叫搏杀预言家。后置位起跳者查杀前置位已经起跳的验人位，不是搏杀，而是正面双跳、后手反打或悍跳；不得再把“后手查杀前置已起跳者”称为搏杀真预，也不得拿这个名称给任一边增加身份面。'+
+    '【搏杀预言家的硬边界】只有“A起跳时本局前面还没有另一名同职业验人位起跳，A在目标前面，且发查杀时目标尚未起跳”才可能叫搏杀预言家。若前面已经有通灵师/预言家先起跳，第二名的后手验人位再查杀更后置目标，只能按普通的后置查杀、悍跳找抗推、狼查杀狼或真验人正常查杀比较，不是“搏杀真通灵”。后置位起跳者查杀前置位已经起跳的验人位，也不是搏杀，而是正面双跳、后手反打或悍跳；不得拿搏杀名称给任一边增加或降低身份面。'+
     '【反水立警的硬边界】只适用于：A给B金水，B本人随后明确不接、拒绝或否定这张金水，并立刻起跳同一个验人身份。必须同时满足“被发金水的目标就是起跳者本人”和“起跳发生在这张金水之后”。第三人给同一个目标反报查杀、后手起跳者给前置金水目标报查杀、或者目标只是没有回应金水，都只是“对同一目标报相反结果／正面双跳／普通查杀”，绝不能叫反水立警。'+
     '【“后手搏杀”不是术语】不得用“后手搏杀”概括普通后手对跳。只有前面命名的“搏杀预言家”严格结构成立时，才能讨论搏杀；其他后手起跳只写后手反打、悍跳或正面双跳。'+
     '仍要保留“A真验”“A狼查杀狼”“A狼查杀普通好人”“A狼搏杀真预”四条世界线，不能因为出现搏杀结构就直接翻牌。';
@@ -48658,7 +48676,7 @@ function wwSeerTermBoundaryText(w){
       });
     });
   });
-  var anti=[],bounty=[];
+  var anti=[],bounty=[],notBounty=[];
   checks.forEach(function(x){
     if(!x.target)return;
     if(wwPublicCheckIsGoodResult(x.result)){
@@ -48673,7 +48691,13 @@ function wwSeerTermBoundaryText(w){
     if(wwCheckResultIsWolf(x.result)&&order.indexOf(x.target)>=0&&order.indexOf(x.giver)>=0&&
       order.indexOf(x.target)>order.indexOf(x.giver)){
       var before=claimRow[x.target.uid];
-      if(!before||before.idx>x.idx)bounty.push({giver:x.giver,target:x.target});
+      if(!before||before.idx>x.idx){
+        var prior=claims.filter(function(c){
+          return c&&c.p&&c.p.uid!==x.giver.uid&&claimRow[c.p.uid]&&claimRow[c.p.uid].idx<x.idx;
+        });
+        if(prior.length)notBounty.push({giver:x.giver,target:x.target,prior:prior});
+        else bounty.push({giver:x.giver,target:x.target});
+      }
     }
   });
   var L=['【术语边界卡（程序按公开结构生成）】',
@@ -48687,6 +48711,10 @@ function wwSeerTermBoundaryText(w){
   if(anti.length)L.push('· 反水立警结构候选：'+anti.slice(0,3).map(function(x){return wwTag(x.giver)+'给'+wwTag(x.target)+'金水后，'+wwTag(x.target)+'本人拒绝并起跳'}).join('；')+'。');
   if(bounty.length)L.push('· 搏杀预言家结构候选：'+bounty.slice(0,3).map(function(x){return wwTag(x.giver)+'先查杀后置、当时尚未起跳的'+wwTag(x.target)}).join('；')+'；仍只是候选世界线。');
   else L.push('· 本局目前没有满足“前面起跳者查杀后面尚未起跳的警上目标”的搏杀结构。');
+  if(notBounty.length)L.push('· 非搏杀结构：'+notBounty.slice(0,3).map(function(x){
+    return wwTag(x.giver)+'起跳前，'+x.prior.map(function(c){return wwTag(c.p)}).join('、')+'已经先起跳；'+
+      wwTag(x.giver)+'后来查杀'+wwTag(x.target)+'仍是普通后置查杀，不能叫搏杀真通灵';
+  }).join('；')+'。');
   L.push('· 术语条件不满足时，禁止借用这些名称给任一边增加或降低身份面。');
   return L.join('\n');
 }
@@ -48704,7 +48732,7 @@ function wwPoliceBountySeerText(w,p){
   });
   if(!claims.length)return '';
   claims.sort(function(a,b){return order.indexOf(a.p)-order.indexOf(b.p)});
-  var claim=null,check=null,target=null,ci=-1,ti=-1;
+  var claim=null,check=null,target=null,ci=-1,ti=-1,rejected=null;
   for(var i=0;i<claims.length;i++){
     var c=claims[i],rows=(c.checks||[]).filter(function(x){
       return x&&Number(x.day)===Number(c.day)&&/查杀|狼人|机械狼/.test(String(x.result||''));
@@ -48713,9 +48741,26 @@ function wwPoliceBountySeerText(w,p){
     var x=rows[rows.length-1],t=null;
     order.forEach(function(q){if(q&&Number(q.seq)===Number(x.seq))t=q});
     var a=order.indexOf(c.p),b=t?order.indexOf(t):-1;
-    if(t&&a>=0&&b>a){claim=c;check=x;target=t;ci=a;ti=b;break}
+    if(t&&a>=0&&b>a){
+      var prior=claims.filter(function(q){
+        return q&&q.p&&q.p.uid!==c.p.uid&&order.indexOf(q.p)>=0&&order.indexOf(q.p)<a;
+      });
+      if(prior.length){
+        if(!rejected)rejected={claim:c,check:x,target:t,ci:a,ti:b,prior:prior};
+        continue;
+      }
+      claim=c;check=x;target=t;ci=a;ti=b;break;
+    }
   }
-  if(!claim||!target)return '';
+  if(!claim||!target){
+    if(!rejected)return '';
+    return '【警上验人结构核对（不是搏杀）】\n'+
+      '· 上警顺序：'+order.map(wwTag).join(' → ')+'。\n'+
+      '· '+rejected.prior.map(function(q){return wwTag(q.p)}).join('、')+'在 '+wwTag(rejected.claim.p)+
+      '之前已经起跳'+(wwBoard(w.count,w).medium?'通灵师':'预言家')+'。\n'+
+      '· '+wwTag(rejected.claim.p)+'随后查杀后置的'+wwTag(rejected.target)+'，但此时场上早已存在另一条同职业验人线，因此这不是“搏杀真通灵/搏杀预言家”。'+
+      '它只是普通后置查杀，仍保留“真验人正常查杀、悍跳找抗推、狼查杀狼、狼查杀好人”几条世界线；不能因为查杀发生在后置位就给起跳者增加好人面，也不能反过来直接判她狼。';
+  }
   var between=order.slice(ci+1,ti),rowsNow=wwPublicEventRows(w).filter(function(r){
     return r&&Number(r.day)===Number(w.day);
   });
