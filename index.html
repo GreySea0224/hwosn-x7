@@ -16708,6 +16708,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-06 · 觉醒守卫与骑士点身份】
+觉醒骑士板里，觉醒守卫现在有常驻公开身份提示：只要另一个活人自称守卫或觉醒守卫，就要认真考虑亮明；形成同职业对跳时默认优先明确说“我是觉醒守卫”，不能让狼人变成单边守卫。觉醒骑士公开点名狼坑玩家交身份时，AI 会把“不交就戳、只跳平民也戳”理解成正常的施压话术，不是字面必杀承诺；被点名的好人只要之后还有发言机会，默认直接报真实身份，村民报村民、神职报神职。有发言机会却无具体战术理由拒交身份，其他 AI 会把它列为高优先的狼侧不配合行为，但不会直接当主持人翻牌；如果要求提出时本人已经说完或之后没有发言机会，就不能拿没交身份判她。真人骑士的施压方式不受限制。公共神职碰撞也补齐了觉醒守卫和觉醒骑士。
+
 【最近更新 · 2026-12-06 · 洄游游戏视角】
 洄游里的游戏战绩现在会明确区分真人用户和当前角色。剧本杀战报不再把真人侦探的操作写成“我”，而是写明“真人用户是侦探”“真人用户抓到凶手/指认了谁”“真人用户对嫌疑人的审讯”；当前角色只按自己在局中的嫌疑人身份参与。旧版已经存下的剧本杀洄游记录也会在详情页、角色调用工具读取详情和压入近期经历时自动纠正“我是侦探、我的审讯、我问、我搜到”等第一人称。用户在聊天里主动分享的游戏战报仍保留原来的用户口吻，不受影响。
 
@@ -17180,7 +17183,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=205;  /* 205：洄游游戏视角 */
+const GUIDE_VER=206;  /* 206：觉醒守卫与骑士点身份 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -38038,7 +38041,7 @@ function wwClaimAttributionIssues(say,w){
 function wwPublicRoleCollisionText(w){
   if(!w||!(w.players||[]).length)return '';
   var data=wwPublicIdentityData(w),out=[],seen={},allowed=wwBoardRoleKeys(w);
-  ['hunter','guard','witch','medium','seer','knight','gravekeeper','idiot','dancer'].filter(function(role){return allowed.indexOf(role)>=0}).forEach(function(role){
+  ['hunter','guard','awakenedguard','witch','medium','seer','knight','awakenedknight','gravekeeper','idiot','dancer'].filter(function(role){return allowed.indexOf(role)>=0}).forEach(function(role){
     var rows=data[role]?Object.keys(data[role]).map(function(k){return data[role][k]}):[];
     var alive=rows.filter(function(x){return x.p&&x.p.alive});
     var dead=rows.filter(function(x){return x.p&&!x.p.alive&&!wwPublicClaimClosedByFlip(w,x.p,role)});
@@ -39631,13 +39634,49 @@ function wwGoodLeadDefenseHint(p){
   if(!p||wwIsWolf(p))return '';
   var keyRoles=['seer','medium','witch','beehunter','guard','awakenedguard','hunter','gravekeeper','knight','awakenedknight','idiot','dancer'];
   if(keyRoles.indexOf(p.role)<0)return '';
-  if(p.role==='guard'){
-    return '\n【守卫身份公开成本】守卫默认隐藏身份，不要为了让别人相信你的分析就主动报守卫。只有这些情况才优先亮明：你已经在票台上、如果不亮身份很可能被推出；有人公开跟你对跳守卫；你掌握的关键守人结果能直接决定本轮票局；或终局必须靠守卫安排才能避免狼刀完成屠边。'+
+  if(p.role==='guard'||p.role==='awakenedguard'){
+    var guardName=p.role==='awakenedguard'?'觉醒守卫':'守卫';
+    var guardExtra=p.role==='awakenedguard'
+      ?'只要另一个活人公开自称守卫或觉醒守卫，就要认真考虑亮明身份；一旦形成同职业对跳，默认优先明确说“我是觉醒守卫”，不要让假守卫变成单边守卫。可以说明首夜空守、守过谁，或白天觉醒守护准备怎样使用。'
+      :'有人公开跟你对跳守卫时，优先亮明身份。';
+    return '\n【'+guardName+'身份公开成本】'+guardName+'默认隐藏身份，不要为了让别人相信你的分析就主动报身份。只有这些情况才优先亮明：你已经在票台上、如果不亮身份很可能被推出；'+guardExtra+
+      '你掌握的关键守人结果能直接决定本轮票局；或终局必须靠守卫安排才能避免狼刀完成屠边。'+
       '没有被抗推、没有对跳、也没有必须救回的关键轮次时，即使你反对主流、推理正确或准备带队，也先用逻辑和票案发言，不主动暴露守卫。报身份只说明你的守人视角，不能把银水、救人、刀口或守人结果当成别人的阵营证明。';
   }
   return '\n【关键好人带队 · 必要时自证】如果你准备反对场上的主流归票、亲自盘一条少数派逻辑，先判断：不表明身份时，其他人会不会把你当成抢节奏的狼。若会，而且你公开身份和真实技能记录能让自己带队更可信，应主动说清“我是'+WW_ROLE_NAME[p.role]+'”，再给出完整方案。'+
     '报身份的目的是让大家认真听你的纠错，不是用银水、救人或某项技能结果证明被涉及者的阵营；狼可能盲刀、自刀，机械狼也可能被普通狼误刀。若你是女巫，可以用真实药况帮助大家判断你是真女巫，但不能写成“银水就一定是好人/不是机械狼”。'+
     '报完必须同时说清：当前主世界线和反世界线、今天归票谁、今晚用药/守人/验人/枪口怎么安排、出现什么新事实时会改票。不要只抛出一个质疑就结束。';
+}
+function wwAwakenedKnightPressureText(w,p){
+  if(!w||!w.players||!wwBoard(w.count,w).awakenedknight)return '';
+  var data=wwPublicIdentityData(w),rows=wwPublicEventRows(w);
+  var claimers=((data.awakenedknight&&Object.keys(data.awakenedknight))||[]).map(function(k){return data.awakenedknight[k]&&data.awakenedknight[k].p}).filter(function(q){
+    return !!(q&&q.alive&&!wwPublicClaimClosedByFlip(w,q,'awakenedknight'));
+  });
+  if(!claimers.length)return '';
+  var request=null;
+  rows.slice().reverse().some(function(r){
+    if(!r||!claimers.some(function(q){return q.uid===r.uid}))return false;
+    var t=String(r.text||'');
+    if(!/(?:交|报|亮|给|说清)[^。！？!?；;\n]{0,10}(?:身份|底牌|神职|民牌)|(?:不交|拒交|只跳)[^。！？!?；;\n]{0,12}(?:戳|决斗)/.test(t))return false;
+    request=r;return true;
+  });
+  if(!request)return '';
+  var claimer=request.p,multi=claimers.length>1;
+  var L='\n【觉醒骑士点身份 · 施压话术】'+wwTag(claimer)+'公开自称觉醒骑士，并要求点名座位交身份。'+
+    '“不交身份直接戳”“只跳平民也戳”是给狼人施压、逼狼穿神职并观察反应的正常话术，不是字面上的必杀承诺。'+
+    (multi?'当前还有多人自称觉醒骑士，先比较真假，不能把任何一方当成已经被主持人确认的单边骑士。':'当前暂未出现第二骑士声明；可以保留悍跳骑士的低概率分支，但高优先级地按她想发动决斗、核对身份的方向处理。')+
+    '被点名的好人如果之后还有发言机会，默认直接报真实身份：村民报村民，神职报具体神职；不能只用“轮不到你逼我”“我有牌但不说”拒绝配合。'+
+    '若被点名者有发言机会却无具体战术理由拒交身份，其他 AI 应把它列为高优先的狼侧不配合行为，可以进入主狼坑；但拒交身份本身仍不是主持人翻牌。若骑士提要求时她已经说完，或之后再没有发言机会，就不能拿“没交身份”判她。';
+  if(p&&!wwIsWolf(p)&&p.alive&&!multi&&wwMentionsSeq(String(request.text||''),p.seq)&&!w.voteMode&&!(w.spoke&&w.spoke[p.uid])){
+    var exact=p.role==='villager'
+      ?'直接说“我是村民”；这正是帮助所有好人把平民坑和狼坑分开，不代表狼人一定照字面戳你。'
+      :(p.role==='awakenedguard'
+        ?'直接说明“我是觉醒守卫”；如果另有人穿觉醒守卫身份，按守卫生效时点和守护安排对跳，不能让对方成为单边守卫。'
+        :('直接说明“我是'+WW_ROLE_NAME[p.role]+'”，再给出当前站边、票向和你能公开核对的时间线。'));
+    L+='\n· 你当前就在点名范围内：'+exact;
+  }
+  return L;
 }
 function wwMinorityWorldlineSpeechHint(){
   return '\n【少数派世界线要说成方案】如果你的结论和多数人不同，不能只说“请她解释”。先说清你承认哪条线概率更高，再说另一条线为什么仍不能排除，最后落到可执行动作：今天投谁、晚上怎么处理、哪条新事实会让你改票。没有票案和夜间方案的质疑，不算真正带队。';
@@ -42297,7 +42336,7 @@ function wwSysFor(p,task){
      r==='awakenedknight'?'好人阵营神职。整局只能发动一次连锁决斗，白天放逐发言阶段可随时翻牌。命中狼人后可继续或停手；停手后当前出局者留遗言并入夜。命中好人则连锁停止，你和目标按守卫、替身等实际结算后继续白天。每名玩家整局只能被你决斗一次。':
      r==='idiot'?'被票翻牌免死；之后能发言不能投票；夜里仍会死。平时可藏，稳定成为抗推位时及时翻牌自保。':
 	     r==='guard'?'每晚守一人，不能连守；只挡狼刀，不挡女巫毒，被守的人仍可能被毒死；同守同救会死。首夜通常空守更稳，但不是硬规则，也可以按开局前信息盲守。之后要比较公开通灵的持续查验价值、公开女巫剩余药的价值、自己是否已经暴露，以及哪一边多活一夜更能阻止屠边；守通灵是常见候选，不是唯一标准。':
-	     r==='awakenedguard'?'好人阵营神职。每天可在夜晚或白天放逐发言阶段使用一次觉醒守护；每天只能守一人，不能连续两天守同一人。保护持续到当天白天结束，可挡狼刀、毒药、放逐和觉醒骑士决斗，也不会与解药同守同救。保护觉醒狼美人本人会让替身不触发；保护替身目标无效。':
+	     r==='awakenedguard'?'好人阵营神职。每天可在夜晚或白天放逐发言阶段使用一次觉醒守护；每天只能守一人，不能连续两天守同一人。保护持续到当天白天结束，可挡狼刀、毒药、放逐和觉醒骑士决斗，也不会与解药同守同救。保护觉醒狼美人本人会让替身不触发；保护替身目标无效。你是真觉醒守卫：只要另一个活人公开自称守卫或觉醒守卫，就要认真考虑亮明身份；一旦形成同职业对跳，默认优先明确说“我是觉醒守卫”，不要因为正在跟主流票或怕暴露神位就让假守卫成为单边守卫。可以交代首夜空守、守过谁，或说明觉醒守护准备留给白天。':
 	     r==='gravekeeper'?'每晚得知上一白天被投票放逐者是好人还是狼人，只知阵营、不知具体身份。第一夜、平票或无人被放逐时没有结果；用查验记录判断票型。':
 	     r==='gargoyle'?'狼人阵营，但不与普通狼互认、不参加普通狼的夜间刀人。每晚查验一名存活玩家的具体身份；普通狼全部出局后接刀。隐藏身份，利用具体身份信息判断神职和狼坑。':
 	     r==='nightmare'?'狼人阵营。每晚最先单独恐惧一名玩家，使其当晚不能使用技能；不能连续两晚恐惧同一人，也可以空梦。恐惧完成后才与普通狼会合并参加狼刀，首夜恐惧前不认识狼队友。':
@@ -42369,6 +42408,8 @@ function wwSysFor(p,task){
   if(p.fearedDay&&Number(p.fearedDay)===Number(w.day))dyn.push('【本夜恐惧状态】第 '+w.day+' 夜你被梦魇恐惧，这一夜技能不能发动；如果紧接这个白天出局，猎人枪也不能开。它只影响第 '+w.day+' 夜，不是持续状态。');
   var turnState=wwCurrentTurnText(w,p);
   if(turnState)dyn.push(turnState);
+  var awakenedKnightPressure=wwAwakenedKnightPressureText(w,p);
+  if(awakenedKnightPressure)dyn.push(awakenedKnightPressure);
   var bountySeer=wwPoliceBountySeerText(w,p);
   if(bountySeer)dyn.push(bountySeer);
   var seerTermBoundary=wwSeerTermBoundaryText(w);
