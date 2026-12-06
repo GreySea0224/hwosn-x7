@@ -11286,10 +11286,19 @@ function viewFileAt(mi,fi){
   viewFile(m.files[fi]);
 }
 function viewFile(f){
+  var body=String((f&&f.text)||'');
+  if(!body&&f&&f.rec&&f.rec.id){
+    try{
+      var rec=null;recStore().forEach(function(x){if(x&&String(x.id)===String(f.rec.id))rec=x});
+      if(rec)body=String(shareRecText(rec,true,null,true)||'');
+      else body=String(f.rec.brief||f.rec.sum||'');
+    }catch(e){body=String(f.rec.brief||f.rec.sum||'');}
+  }
   showSheet('<div class="ttl">附件 · '+esc(f.name)+'</div>'+
     '<p class="dim" style="font-size:12px;margin:0 0 8px">'+fmtSize(f.size)+' · '+esc(f.type||'未知类型')+
-    ((f.kind==='text')?' · 内容已经读给角色看过'+(f.trunc?('（只取了前 '+FILE_TXT_MAX+' 字）'):''):' · 这种格式角色只知道你发了个文件')+'</p>'+
-    (f.text?'<div style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;white-space:pre-wrap;max-height:52vh;overflow:auto">'+esc(f.text)+'</div>'
+    ((f.kind==='text')?' · 内容已经读给角色看过'+(f.trunc?('（只取了前 '+FILE_TXT_MAX+' 字）'):''):' · 这种格式角色只知道你发了个文件')+
+    (f.textCleared?' · 完整附件正文已改为从主战绩读取':'')+'</p>'+
+    (body?'<div style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;white-space:pre-wrap;max-height:52vh;overflow:auto">'+esc(body)+'</div>'
       :'<p class="dim" style="font-size:13px;margin:0">（内容没有存进应用里，只留了文件名和大小）</p>')+
     '<div class="row" style="margin-top:12px"><button class="ghost col" onclick="closeSheet()">关闭</button></div>');
 }
@@ -14658,9 +14667,10 @@ function cfgDataCardHTML(){
   '<input id="imp" type="file" accept=".json,application/json" style="display:none" onchange="importAll(this)">'+
   '<div class="row" style="margin-top:10px"><button class="col" onclick="showStorageUse()">📦 本地存储用量</button>'+
   '<button class="col" onclick="recoverFromMirror(true)">🛟 从安全副本找回</button></div>'+
-  '<div class="row" style="align-items:center;margin-top:10px"><div class="col"><b>旧战绩也清理收藏局</b><div class="dim" style="font-size:12px">关闭时，收藏的狼人杀战绩始终保留完整思考</div></div>'+
+  '<div class="row" style="align-items:center;margin-top:10px"><div class="col"><b>旧战绩也整理收藏局</b><div class="dim" style="font-size:12px">关闭时，收藏的狼人杀战绩始终保留完整内容</div></div>'+
   '<input type="checkbox" '+(cfg.wwCleanFavs?'checked':'')+' onchange="setWWCleanFavorites(this.checked)"></div>'+
-  '<div class="row" style="margin-top:8px"><button class="ghost col" onclick="wwCleanOldRecordThoughts()">🧹 清理旧狼人杀战绩思考</button></div>'+
+  '<div class="row" style="margin-top:8px"><button class="pri col" onclick="wwOpenDeepCleanRecords()">🧹 深度整理狼人杀战绩</button></div>'+
+  '<div class="row" style="margin-top:8px"><button class="ghost col" onclick="wwCleanOldRecordThoughts()">清理旧狼人杀战绩思考</button></div>'+
   '<div class="row" style="margin-top:10px"><button class="col" onclick="scanChatImages()">🖼 统计能清理的旧图片</button>'+
   '<button class="col" onclick="cleanChatImages()">🧹 清理旧图片</button></div>'+
   '<div class="row" style="margin-top:10px"><button class="pri col" onclick="chooseBackupFile()">'+(backupHandle?'更换自动备份文件':'开启自动备份到文件')+'</button></div>'+
@@ -16708,6 +16718,12 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-06 · 狼人杀战绩深度整理】
+设置 → 数据与备份新增「深度整理狼人杀战绩」，可以选择轻度或标准。两种整理都保留最近 10 局、未结束对局和默认收藏局；旧局会删除每轮发言里占空间很大的完整局面快照、身份盘、场记、审计和详细投票上下文。轻度完整保留公开发言与夜行动作；标准会把更旧对局的逐条发言缩到最多 360 字、行动缩到最多 320 字，但身份、胜负、票型、夜间行动、MVP、裁判复盘、备注和标记继续保留。聊天中的旧战绩完整附件会改为引用主战绩，点开时自动重建；洄游也不再给每个参赛角色各存一份完整游戏正文，只保存主战绩编号和短预览，AI 查看时按编号读取。清理不可撤销，建议先导出备份。
+
+【最近更新 · 2026-12-06 · 骑士原话、动态验人与遗言线索】
+狼人杀里，普通骑士或觉醒骑士公开起跳后，AI 会直接看到骑士当天的完整原话，由 AI 自己判断自己有没有被明确要求交身份，不再由程序按座位号猜点名名单；普通狼坑、票口或评价里出现的号码不会被自动当成交身份要求。未点名者不会因骑士起跳自行报身份。“不交就戳、只跳平民也戳”仍是正常施压话术。预言家/通灵师从第二天起每轮都会重新复核下一验：旧警徽流只是上一版计划，发现更值得确认的深水、倒钩或身份冲突位时可以明确改验并更新接徽方向；旧目标仍最优先时也可以继续，但不能机械沿第一版顺验。普通骑士和觉醒骑士死亡后，实际决斗记录、公开自称和完整遗言会进入高优先级线索卡；后续发言和投票必须处理遗言里的狼坑、信任位和票向，可以反对但必须给出新证据，不能完全忽略。骑士自己写遗言的模板不变。
+
 【最近更新 · 2026-12-06 · 觉醒守卫与骑士点身份】
 觉醒骑士板里，觉醒守卫现在有常驻公开身份提示：只要另一个活人自称守卫或觉醒守卫，就要认真考虑亮明；形成同职业对跳时默认优先明确说“我是觉醒守卫”，不能让狼人变成单边守卫。觉醒骑士公开点名狼坑玩家交身份时，AI 会把“不交就戳、只跳平民也戳”理解成正常的施压话术，不是字面必杀承诺；被点名的好人只要之后还有发言机会，默认直接报真实身份，村民报村民、神职报神职。有发言机会却无具体战术理由拒交身份，其他 AI 会把它列为高优先的狼侧不配合行为，但不会直接当主持人翻牌；如果要求提出时本人已经说完或之后没有发言机会，就不能拿没交身份判她。真人骑士的施压方式不受限制。公共神职碰撞也补齐了觉醒守卫和觉醒骑士。
 
@@ -17183,7 +17199,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=206;  /* 206：觉醒守卫与骑士点身份 */
+const GUIDE_VER=208;  /* 208：狼人杀战绩深度整理 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -26491,6 +26507,7 @@ async function addEventNow(cid,ev){
     old.title=ev.title||old.title||'';
     old.summary=ev.summary||old.summary||'';
     old.detail=ev.detail||old.detail||'';
+    if(ev.gameRecordId){old.gameRecordId=String(ev.gameRecordId);old.detailMode=ev.detailMode||'record-ref';old.detailPreview=String(ev.detailPreview||old.detailPreview||'');old.detail=''}
     old.updatedAt=Date.now();
     var updated=await saveRecords(cid,arr);
     if(!updated){try{toast('洄游写入失败，请关掉同一页面的其他标签后再试')}catch(e){}}
@@ -26508,6 +26525,9 @@ async function addEventNow(cid,ev){
     title:String(ev.title||'一件小事'),
     summary:String(ev.summary||''),
     detail:String(ev.detail||''),
+    gameRecordId:String(ev.gameRecordId||''),
+    detailMode:String(ev.detailMode||''),
+    detailPreview:String(ev.detailPreview||''),
     status:'pending',
     readAt:0,
     processedAt:0,
@@ -26581,14 +26601,15 @@ function syncGameRecords(done){
         ?('真人用户当侦探；我作为嫌疑人参与了【'+it.title+'】')
         :(roamUserName()+'邀我玩了【'+it.title+'】');
       var body=rec?shareRecText(rec,true,main.id,true):String(it.detail||'');
-      var detail='【这是真人用户游玩的一局。'+selfLine+'】\n'+
+      var preview='【这是真人用户游玩的一局。'+selfLine+'】\n'+
         '时间：'+when(it.t)+'\n'+
         '活动：'+it.title+'\n'+
         (it.sub?('概况：'+it.sub+'\n'):'')+
         '\n完整经过：\n'+body;
       return addEvent(main.id,{
         sourceKey:'game:'+it.id+':'+main.id,source:'game',t:it.t,
-        branchId:(c&&c.id!==main.id)?c.id:'',title:it.title,summary:summary,detail:detail
+        branchId:(c&&c.id!==main.id)?c.id:'',title:it.title,summary:summary,detail:'',
+        gameRecordId:it.id,detailMode:'record-ref',detailPreview:preview.slice(0,900)
       });
     }));
   });
@@ -26757,6 +26778,21 @@ async function dailyTick(){
 
 function roamDetailForCharacter(e,c){
   var s=String((e&&(e.detail||e.summary))||'');
+  if(e&&e.source==='game'){
+    var gameId=String(e.gameRecordId||'');
+    if(!gameId&&e.sourceKey){
+      var sm=String(e.sourceKey).match(/^game:([^:]+):/);
+      if(sm)gameId=sm[1];
+    }
+    if(gameId&&(e.detailMode==='record-ref'||!e.detail)){
+      try{
+        var recs=window.ROAM_GAME_HELPERS&&window.ROAM_GAME_HELPERS.records?window.ROAM_GAME_HELPERS.records():[];
+        var rec=(recs||[]).filter(function(x){return x&&String(x.id)===gameId})[0]||null;
+        if(rec&&typeof shareRecText==='function')s=String(shareRecText(rec,true,c&&c.id,true)||s);
+        else s=String(e.detailPreview||e.detail||e.summary||'');
+      }catch(err){s=String(e.detailPreview||e.detail||e.summary||'');}
+    }
+  }
   if(!e||e.source!=='game'||!/【游戏战绩 · 剧本杀】/.test(s))return s;
   var already=/这是真人用户游玩的一局|【洄游视角：/.test(s);
   if(!already){
@@ -26944,7 +26980,7 @@ async function runCharacter(c,events,manual){
     if(!Array.isArray(c.roamRecent))c.roamRecent=[];
     events.forEach(function(e){
       var note=roamSummaryForCharacter(e,c)||String(e.title||'一件小事');
-      if(readIds.indexOf(e.id)>=0&&e.detail){
+      if(readIds.indexOf(e.id)>=0&&(e.detail||e.gameRecordId||e.detailPreview)){
         note+='\n我当时看过的详情：'+safeText(roamDetailForCharacter(e,c),e.source==='game'?1200:700);
       }
       c.roamRecent.push({t:now,text:safeText(note,e.source==='game'?1400:900)});
@@ -27447,6 +27483,53 @@ async function backfillGame(cid){
   if(!added||!added[0])return;
   back();toast('已补记最近一局游戏');
 }
+async function gameCopyStats(){
+  var count=0,bytes=0,references=0;
+  var ms=mainChars();
+  for(var i=0;i<ms.length;i++){
+    var arr=[];
+    try{arr=await loadRecords(ms[i].id)}catch(e){arr=[]}
+    (arr||[]).forEach(function(e){
+      if(!e||e.source!=='game')return;
+      if(e.detailMode==='record-ref'||e.gameRecordId)references++;
+      if(e.detail){
+        count++;
+        bytes+=(function(){
+          try{return new Blob([String(e.detail||'')]).size}catch(err){return String(e.detail||'').length*2}
+        })();
+      }
+    });
+  }
+  return {count:count,bytes:bytes,references:references};
+}
+async function compactGameCopies(mode){
+  var before=await gameCopyStats(),changedTotal=0;
+  var ms=mainChars();
+  for(var i=0;i<ms.length;i++){
+    var arr=[],changed=false;
+    try{arr=await loadRecords(ms[i].id)}catch(e){arr=[]}
+    (arr||[]).forEach(function(e){
+      if(!e||e.source!=='game')return;
+      var gameId=String(e.gameRecordId||'');
+      if(!gameId&&e.sourceKey){
+        var m=String(e.sourceKey).match(/^game:([^:]+):/);
+        if(m)gameId=m[1];
+      }
+      if(!gameId)return;
+      var preview=String(e.detailPreview||e.detail||e.summary||'');
+      if(e.gameRecordId===gameId&&e.detailMode==='record-ref'&&!e.detail)return;
+      e.gameRecordId=gameId;
+      e.detailMode='record-ref';
+      e.detailPreview=safeText(preview,900);
+      e.detail='';
+      e.updatedAt=Date.now();
+      changed=true;changedTotal++;
+    });
+    if(changed)await saveRecords(ms[i].id,arr);
+  }
+  var after=await gameCopyStats();
+  return {count:after.count,bytes:after.bytes,references:after.references,changed:changedTotal,saved:Math.max(0,before.bytes-after.bytes)};
+}
 function editBase(id){
   closeAllSheets();
   setTimeout(function(){try{editChar(id)}catch(e){alert('打不开角色设定：'+((e&&e.message)||e))}},20);
@@ -27462,6 +27545,7 @@ W.ROAM={
   branchNew:branchNew,branchEdit:branchEdit,saveBranch:saveBranch,branchSummaryNow:branchSummaryNow,
   branchSummaryForQueue:branchSummaryForQueue,processForQueue:processForQueue,openBranch:openBranch,editBase:editBase,
   addTarot:addTarot,addFic:addFic,syncGameRecords:syncGameRecords,trackMcp:trackMcp,
+  gameCopyStats:gameCopyStats,compactGameCopies:compactGameCopies,
   mainContextText:mainContextText,branchBanner:branchBanner,
   tick:tick
 };
@@ -30861,7 +30945,7 @@ function wwRecordTime(r){return Number((r&&(r.t||r.at))||0)||0}
 function wwRecordHasThoughts(r){
   if(!r)return false;
   var hit=false;
-  (r.log||[]).forEach(function(e){if(e&&e.think)hit=true});
+  (r.log||[]).forEach(function(e){if(e&&(e.think||e.ctx))hit=true});
   (r.rec||[]).forEach(function(e){if(e&&e.tk)hit=true});
   (r.players||[]).forEach(function(p){if(p&&(p.readBoard||(p.readBoardLog&&p.readBoardLog.length)))hit=true});
   [r.voteMeta,r.policeVoteMeta].forEach(function(meta){
@@ -30880,6 +30964,7 @@ function wwCompactOldRecord(r){
   out.log=(r.log||[]).map(function(e){
     var x=Object.assign({},e||{});
     delete x.think;
+    delete x.ctx;
     return x;
   });
   out.rec=(r.rec||[]).map(function(e){
@@ -30917,6 +31002,189 @@ function wwCompactOldRecord(r){
   delete out.audit;
   delete out.auditAt;
   return out;
+}
+function wwStoredClip(v,n){
+  var s=String(v==null?'':v);
+  n=Number(n)||0;
+  return n>0&&s.length>n?(s.slice(0,n)+'…'):s;
+}
+function wwCompactChoiceMetaDeep(meta){
+  function one(x){
+    if(!x||typeof x!=='object')return x;
+    var y=Object.assign({},x);
+    ['think','reason','worldline','detail','context','prompt','ctx'].forEach(function(k){delete y[k]});
+    if(y.text)y.text=wwStoredClip(y.text,360);
+    return y;
+  }
+  var out={};
+  Object.keys(meta||{}).forEach(function(k){
+    var x=meta[k];
+    if(x&&typeof x==='object'){
+      var group={};
+      Object.keys(x).forEach(function(uid){group[uid]=one(x[uid])});
+      out[k]=group;
+    }else out[k]=x;
+  });
+  return out;
+}
+function wwLightCompactRecord(r){
+  if(r&&r.compactLevel==='standard')return Object.assign({},r);
+  var out=wwCompactOldRecord(r);
+  out.compactLevel='light';
+  out.compactedAt=Date.now();
+  return out;
+}
+function wwStandardCompactRecord(r){
+  var out=wwLightCompactRecord(r);
+  out.compactLevel='standard';
+  out.log=(r.log||[]).filter(function(e){return !e||e.k!=='scene'}).map(function(e){
+    var x=Object.assign({},e||{});
+    delete x.think;
+    delete x.ctx;
+    delete x.sum;
+    delete x.resayNote;
+    if(x.k==='say')x.text=wwStoredClip(x.text,360);
+    else if(x.k==='wolf')x.text=wwStoredClip(x.text,600);
+    else if(x.k==='me')x.text=wwStoredClip(x.text,300);
+    else if(x.k==='sys')x.text=wwStoredClip(x.text,800);
+    else if(x.k==='vote')x.text=wwStoredClip(x.text,500);
+    else x.text=wwStoredClip(x.text,500);
+    return x;
+  });
+  out.rec=(r.rec||[]).map(function(e){
+    var x=Object.assign({},e||{});
+    delete x.tk;
+    if(x.text)x.text=wwStoredClip(x.text,320);
+    return x;
+  });
+  out.voteMeta=wwCompactChoiceMetaDeep(r.voteMeta);
+  out.policeVoteMeta=wwCompactChoiceMetaDeep(r.policeVoteMeta);
+  if(out.reacts)out.reacts=out.reacts.slice(-20);
+  if(out.chat)out.chat=out.chat.slice(-20).map(function(x){
+    var y=Object.assign({},x||{});
+    if(y.text)y.text=wwStoredClip(y.text,240);
+    return y;
+  });
+  return out;
+}
+function wwGameChatFileStats(ids){
+  var set={},count=0,bytes=0;
+  (ids||[]).forEach(function(id){set[String(id)]=1});
+  try{
+    (chars||[]).forEach(function(c){
+      if(!c||!c.id)return;
+      var arr=(c.id===curId&&Array.isArray(msgs))?msgs:(load(LS.msg(c.id),[])||[]);
+      (arr||[]).forEach(function(m){
+        (m&&m.files||[]).forEach(function(f){
+          if(!f||!f.rec||!set[String(f.rec.id||'')]||f.text==null||f.text==='')return;
+          count++;bytes+=wwRecordBytes(String(f.text||''));
+        });
+      });
+    });
+  }catch(e){}
+  return {count:count,bytes:bytes,ids:set};
+}
+function wwCompactGameChatFiles(ids){
+  var set={},count=0,before=0,after=0;
+  (ids||[]).forEach(function(id){set[String(id)]=1});
+  try{
+    (chars||[]).forEach(function(c){
+      if(!c||!c.id)return;
+      var arr=(c.id===curId&&Array.isArray(msgs))?msgs:(load(LS.msg(c.id),[])||[]),changed=false;
+      (arr||[]).forEach(function(m){
+        (m&&m.files||[]).forEach(function(f){
+          if(!f||!f.rec||!set[String(f.rec.id||'')]||f.text==null||f.text==='')return;
+          before+=wwRecordBytes(String(f.text||''));
+          f.textCleared=true;
+          f.originalSize=Number(f.size)||0;
+          f.text='';
+          f.size=wwRecordBytes(String(f.rec.brief||f.rec.sum||''));
+          after+=f.size;
+          changed=true;count++;
+        });
+      });
+      if(changed){
+        var saved=saveMsgs(c.id,arr);
+        if(c.id===curId){msgs=saved;msgsOwner=c.id}
+      }
+    });
+  }catch(e){}
+  return {count:count,before:before,after:after};
+}
+function wwDeepCleanPlan(){
+  var list=recStore(),wwList=list.filter(function(r){return r&&r.game==='ww'});
+  var byTime=wwList.slice().sort(function(a,b){return wwRecordTime(b)-wwRecordTime(a)});
+  var keepIds={};
+  byTime.slice(0,10).forEach(function(r){if(r&&r.id)keepIds[r.id]=1});
+  var includeFavs=!!(cfg&&cfg.wwCleanFavs),eligible=[];
+  wwList.forEach(function(r){
+    if(!r||!r.id||keepIds[r.id])return;
+    if(!(r.finished||r.winner||r.endText))return;
+    if(!includeFavs&&recFavorite(r))return;
+    eligible.push(r);
+  });
+  return {list:list,wwList:wwList,eligible:eligible,keepIds:keepIds,includeFavs:includeFavs};
+}
+function wwOpenDeepCleanRecords(){
+  var p=wwDeepCleanPlan(),ids=p.eligible.map(function(r){return r.id}),fs=wwGameChatFileStats(ids);
+  var beforeRec=wwRecordBytes(p.list),beforeChat=fs.bytes;
+  showSheet('<div class="ttl">深度整理狼人杀战绩</div>'+
+    '<p class="dim" style="font-size:12px;line-height:1.75;margin:0 0 10px">最近 10 局、未结束对局'+(p.includeFavs?'':'和收藏局')+'会保留完整内容。当前旧战绩约 '+kbTxt(beforeRec)+
+    '，其中可整理 '+p.eligible.length+' 局；旧聊天战绩附件约 '+kbTxt(beforeChat)+'。</p>'+
+    '<div id="wwDeepRoamStat" class="dim" style="font-size:12px;margin-bottom:10px">正在统计洄游副本…</div>'+
+    '<button class="pri col" style="width:100%;margin-bottom:8px" onclick="wwDeepCleanRecords(\'light\')">轻度整理</button>'+
+    '<p class="dim" style="font-size:11.5px;line-height:1.7;margin:0 0 12px">删除发言上下文快照、身份盘、场记等派生数据；完整公开发言和夜行动作保留。洄游与聊天里的重复战报改为引用主战绩。</p>'+
+    '<button class="col" style="width:100%;margin-bottom:8px" onclick="wwDeepCleanRecords(\'standard\')">标准整理（推荐）</button>'+
+    '<p class="dim" style="font-size:11.5px;line-height:1.7;margin:0 0 12px">旧局每条发言最多保留 360 字，行动最多 320 字；身份、胜负、票型、夜间行动、MVP、裁判复盘、备注和标记保留。</p>'+
+    '<p class="dim" style="font-size:11px;color:var(--warn);line-height:1.65;margin:0 0 10px">清理不可撤销，建议先导出备份。</p>'+
+    '<button class="ghost" style="width:100%" onclick="closeSheet()">取消</button>');
+  try{
+    Promise.resolve(window.ROAM&&ROAM.gameCopyStats?ROAM.gameCopyStats():null).then(function(st){
+      var el=document.getElementById('wwDeepRoamStat');
+      if(el)el.textContent=st?('洄游中重复保存的游戏正文约 '+kbTxt(st.bytes)+'，共 '+st.count+' 份，可改成引用主战绩。'):'洄游副本统计暂不可用。';
+    }).catch(function(){var el=document.getElementById('wwDeepRoamStat');if(el)el.textContent='洄游副本统计暂不可用。'});
+  }catch(e){}
+}
+async function wwDeepCleanRecords(mode){
+  mode=mode==='standard'?'standard':'light';
+  var p=wwDeepCleanPlan(),ids=p.eligible.map(function(r){return r.id});
+  var beforeRec=wwRecordBytes(p.list),chat0=wwGameChatFileStats(ids),roam0=null;
+  try{if(window.ROAM&&ROAM.gameCopyStats)roam0=await ROAM.gameCopyStats()}catch(e){}
+  if(!p.eligible.length&&!(chat0&&chat0.count)&&!(roam0&&roam0.count)){
+    closeSheet();return alert('没有可整理的旧狼人杀战绩。');
+  }
+  var msg=(mode==='standard'?'标准整理':'轻度整理')+'将处理 '+p.eligible.length+' 局旧战绩。\n\n'+
+    '保留最近 10 局、未结束对局'+(p.includeFavs?'。':'和收藏局。')+'\n'+
+    '预计战绩从约 '+kbTxt(beforeRec)+' 缩小；旧聊天战绩附件 '+((chat0&&chat0.count)||0)+' 份将改为引用主战绩；洄游副本 '+((roam0&&roam0.count)||0)+' 份将去掉重复正文。\n\n'+
+    (mode==='standard'?'旧局逐条发言会截短，身份、胜负、票型、夜间行动、MVP、裁判复盘、备注和标记仍保留。':'完整公开发言和夜行动作会保留，只删除上下文快照、身份盘、场记等派生数据。')+
+    '\n\n清理不可撤销，建议先导出备份。继续吗？';
+  if(!confirm(msg))return;
+  closeSheet();
+  try{toast('正在整理旧战绩、聊天附件和洄游副本…')}catch(e){}
+  try{
+    if(p.eligible.length){
+      var compacted=p.list.map(function(r){
+        return p.eligible.some(function(x){return x.id===r.id})?(mode==='standard'?wwStandardCompactRecord(r):wwLightCompactRecord(r)):r;
+      });
+      save(LS_GAME,compacted);
+      if(typeof scheduleBackup==='function')scheduleBackup();
+    }
+    var chat1=wwCompactGameChatFiles(ids);
+    var roam1=null;
+    try{if(window.ROAM&&ROAM.compactGameCopies)roam1=await ROAM.compactGameCopies(mode)}catch(e){}
+    var nowRec=wwRecordBytes(recStore());
+    var savedRec=Math.max(0,beforeRec-nowRec);
+    var savedChat=Math.max(0,((chat0&&chat0.before)||chat0.bytes||0)-((chat1&&chat1.after)||0));
+    var savedRoam=Math.max(0,((roam0&&roam0.bytes)||0)-((roam1&&roam1.bytes)||0));
+    alert((mode==='standard'?'标准整理完成':'轻度整理完成')+'。\n\n'+
+      '旧战绩：'+p.eligible.length+' 局\n'+
+      '主战绩约省：'+kbTxt(savedRec)+'\n'+
+      '聊天附件约省：'+kbTxt(savedChat)+'\n'+
+      '洄游副本约省：'+kbTxt(savedRoam)+'\n\n'+
+      '最近 10 局、未结束对局'+(p.includeFavs?'':'和收藏局')+'没有被深度精简。');
+  }catch(e){
+    alert('整理失败：'+((e&&e.message)||e));
+  }
 }
 function wwCleanOldRecordThoughts(){
   var list=recStore();
@@ -30970,6 +31238,8 @@ function wwCleanOldRecordThoughts(){
 /* 设置页在主程序里，清理函数在这个狼人杀独立模块里；必须显式挂到全局，
    否则按钮的 onclick 会找不到它，表现为“点了完全没反应”。 */
 W.wwCleanOldRecordThoughts=wwCleanOldRecordThoughts;
+W.wwOpenDeepCleanRecords=wwOpenDeepCleanRecords;
+W.wwDeepCleanRecords=wwDeepCleanRecords;
 W.setWWCleanFavorites=setWWCleanFavorites;
 function recPut(list,opts){
   try{
@@ -35021,27 +35291,49 @@ function wwDeadWolfLastWordsText(w){
 }
 function wwConfirmedKnightClueText(w){
   if(!w||!(w.log||[]).length)return '';
-  var rows=wwPublicEventRows(w),out=[],seen={};
+  var rows=wwPublicEventRows(w),out=[],seen={},confirmed={};
   (w.log||[]).forEach(function(e){
     if(!e||e.k!=='sys')return;
-    var t=String(e.text||''),m=t.match(/骑士\s*(\d{1,2})\s*号\s*决斗\s*(\d{1,2})\s*号/);
-    if(!m||!/\d{1,2}\s*号是狼人/.test(t))return;
-    var ks=Number(m[1]),ws=Number(m[2]),k=wwPlayerByUidTarget(w,ks);
-    if(!k||seen[k.uid])return;
-    seen[k.uid]=1;
-    var says=rows.filter(function(r){return r.uid===k.uid});
+    var t=String(e.text||''),m=t.match(/(?:觉醒骑士|骑士)\s*(\d{1,2})\s*号\s*决斗\s*(\d{1,2})\s*号/);
+    if(!m)return;
+    var ks=Number(m[1]),targetSeq=Number(m[2]),k=wwPlayerByUidTarget(w,ks);
+    if(k)confirmed[k.uid]={targetSeq:targetSeq,text:t};
+  });
+  function useLastWords(p,info){
+    if(!p||seen[p.uid])return;
+    seen[p.uid]=1;
+    var says=rows.filter(function(r){return r&&r.uid===p.uid});
+    var words=says.filter(function(r){return /^【遗言】/.test(String(r.text||''))}).slice(-1)[0]||null;
     var last=says.length?says[says.length-1]:null;
-    var text=last?String(last.text||''):'';
-    out.push('· '+wwTag(k)+'是主持人确认的骑士；她的公开决斗已确认 '+ws+'号是狼。'+
-      (text?('她最后一段公开分析要点：'+wwClipSpeech(text,220,90)):'她此前没有留下可读取的公开分析。'));
-    var pit=text.match(/狼坑[^。！？!?；;\n]{0,70}/);
-    if(pit)out.push('  ↳ 公开狼坑/指向：'+pit[0]+'。其中已经有一条翻狼，其余被点目标应提高复核优先级，但不是翻牌结论。');
-    var smoke=text.match(/(?:是的话)?[^。！？!?；;\n]{0,18}女巫[^。！？!?；;\n]{0,14}毒\s*(\d{1,2})\s*号/);
-    if(smoke)out.push('  ↳ 条件毒人建议：若 '+ws+'号是狼，则优先考虑毒 '+Number(smoke[1])+'号。女巫可以因新的硬事实偏离，但不能无理由遗忘这条已确认骑士的建议。');
+    var row=words||last,raw=row?String(row.text||'').replace(/^【遗言】/,''):'';
+    var role=p.role==='awakenedknight'?'觉醒骑士':'骑士';
+    var source=info?('主持人的实际决斗记录已确认她是'+role+'，本轮实际决斗目标是 '+info.targetSeq+'号。'):
+      ('她的遗言公开自称是'+role+'；身份没有经主持人翻牌时，只能把狼坑当作较强发言线索。');
+    out.push('· '+wwTag(p)+'：'+source+
+      (raw?('完整遗言/最后公开分析：「'+wwClipSpeech(raw,700,300)+'」'):'没有留下可读取的完整遗言。'));
+    var pit=raw.match(/(?:狼坑|最怀疑|怀疑位|票口)[^。！？!?；;\n]{0,120}/);
+    if(pit)out.push('  ↳ 遗言重点：'+pit[0]+'。');
+    var smoke=raw.match(/(?:是的话)?[^。！？!?；;\n]{0,18}女巫[^。！？!?；;\n]{0,14}毒\s*(\d{1,2})\s*号/);
+    if(smoke)out.push('  ↳ 条件毒人建议：优先复核毒 '+Number(smoke[1])+'号；女巫可以因新的硬事实偏离，但不能无理由遗忘。');
+    out.push('  ↳ 后续发言和投票必须正面处理这条骑士遗言里的具体狼坑或票向：可以同意，也可以根据新证据反对，但不能完全跳过。');
+  }
+  Object.keys(confirmed).forEach(function(uid){
+    var p=wwPlayerByUid(uid);
+    useLastWords(p,confirmed[uid]);
+  });
+  (w.log||[]).forEach(function(e){
+    if(!e||e.k!=='say'||!/^【遗言】/.test(String(e.text||'')))return;
+    var p=wwPlayerByUid(e.who);
+    if(!p)return;
+    var roles=wwClaimIdentityRoles(String(e.text||''),p.seq);
+    if(roles.indexOf('knight')<0&&roles.indexOf('awakenedknight')<0)return;
+    useLastWords(p,confirmed[p.uid]||null);
   });
   if(!out.length)return '';
-  return '【已确认骑士线索（死亡后仍保留）】\n'+out.join('\n')+
-    '\n· 确认身份只证明她是真骑士，不把她点的所有人都变成翻牌狼；但其中一人已经翻狼后，剩余目标不能用“她当时只是猜”轻描淡写。';
+  return '【骑士遗言高优先级线索（死亡后仍保留）】\n'+out.join('\n')+
+    '\n· 有实际决斗记录时，骑士身份可信度很高；只有遗言自称、没有公开技能结果时，仍要保留悍跳可能。'+
+    '无论哪种，骑士遗言中的狼坑、信任位和票向都是高优先级复核线索，不能在下一轮像没看见一样重新起盘。'+
+    '确认身份只证明她是真骑士，不把她点的所有人都变成翻牌狼；但其中一人已经翻狼后，剩余目标不能用“她当时只是猜”轻描淡写。';
 }
 function wwFlippedWolfSpeechAuditText(w){
   if(!w||!(w.log||[]).length)return '';
@@ -39648,35 +39940,42 @@ function wwGoodLeadDefenseHint(p){
     '报完必须同时说清：当前主世界线和反世界线、今天归票谁、今晚用药/守人/验人/枪口怎么安排、出现什么新事实时会改票。不要只抛出一个质疑就结束。';
 }
 function wwAwakenedKnightPressureText(w,p){
-  if(!w||!w.players||!wwBoard(w.count,w).awakenedknight)return '';
-  var data=wwPublicIdentityData(w),rows=wwPublicEventRows(w);
-  var claimers=((data.awakenedknight&&Object.keys(data.awakenedknight))||[]).map(function(k){return data.awakenedknight[k]&&data.awakenedknight[k].p}).filter(function(q){
-    return !!(q&&q.alive&&!wwPublicClaimClosedByFlip(w,q,'awakenedknight'));
+  var b=w&&wwBoard(w.count,w);
+  if(!w||!w.players||!b||(!b.knight&&!b.awakenedknight))return '';
+  var data=wwPublicIdentityData(w),rows=wwPublicEventRows(w),claimers=[];
+  ['knight','awakenedknight'].forEach(function(role){
+    var map=data[role]||{};
+    Object.keys(map).forEach(function(k){
+      var q=map[k]&&map[k].p;
+      if(q&&q.alive&&!wwPublicClaimClosedByFlip(w,q,role)&&!claimers.some(function(x){return x.uid===q.uid}))claimers.push(q);
+    });
   });
   if(!claimers.length)return '';
-  var request=null;
-  rows.slice().reverse().some(function(r){
-    if(!r||!claimers.some(function(q){return q.uid===r.uid}))return false;
-    var t=String(r.text||'');
-    if(!/(?:交|报|亮|给|说清)[^。！？!?；;\n]{0,10}(?:身份|底牌|神职|民牌)|(?:不交|拒交|只跳)[^。！？!?；;\n]{0,12}(?:戳|决斗)/.test(t))return false;
-    request=r;return true;
+  var quotes=[];
+  claimers.forEach(function(q){
+    var own=rows.filter(function(r){return r&&r.uid===q.uid&&Number(r.day)===Number(w.day)});
+    var request=own.slice().reverse().filter(function(r){
+      return /(?:交|报|亮|给|说清)[^。！？!?；;\n]{0,10}(?:身份|底牌|神职|民牌)|(?:不交|拒交|只跳)[^。！？!?；;\n]{0,12}(?:戳|决斗)/.test(String(r.text||''));
+    })[0]||null;
+    var claim=own.slice().reverse().filter(function(r){
+      return wwClaimIdentityRoles(String(r.text||''),q.seq).some(function(role){return role==='knight'||role==='awakenedknight'});
+    })[0]||null;
+    var row=request||claim;
+    if(row)quotes.push({p:q,row:row,text:String(row.text||'').replace(/^【竞选发言】/,'')});
   });
-  if(!request)return '';
-  var claimer=request.p,multi=claimers.length>1;
-  var L='\n【觉醒骑士点身份 · 施压话术】'+wwTag(claimer)+'公开自称觉醒骑士，并要求点名座位交身份。'+
-    '“不交身份直接戳”“只跳平民也戳”是给狼人施压、逼狼穿神职并观察反应的正常话术，不是字面上的必杀承诺。'+
-    (multi?'当前还有多人自称觉醒骑士，先比较真假，不能把任何一方当成已经被主持人确认的单边骑士。':'当前暂未出现第二骑士声明；可以保留悍跳骑士的低概率分支，但高优先级地按她想发动决斗、核对身份的方向处理。')+
-    '被点名的好人如果之后还有发言机会，默认直接报真实身份：村民报村民，神职报具体神职；不能只用“轮不到你逼我”“我有牌但不说”拒绝配合。'+
-    '若被点名者有发言机会却无具体战术理由拒交身份，其他 AI 应把它列为高优先的狼侧不配合行为，可以进入主狼坑；但拒交身份本身仍不是主持人翻牌。若骑士提要求时她已经说完，或之后再没有发言机会，就不能拿“没交身份”判她。';
-  if(p&&!wwIsWolf(p)&&p.alive&&!multi&&wwMentionsSeq(String(request.text||''),p.seq)&&!w.voteMode&&!(w.spoke&&w.spoke[p.uid])){
-    var exact=p.role==='villager'
-      ?'直接说“我是村民”；这正是帮助所有好人把平民坑和狼坑分开，不代表狼人一定照字面戳你。'
-      :(p.role==='awakenedguard'
-        ?'直接说明“我是觉醒守卫”；如果另有人穿觉醒守卫身份，按守卫生效时点和守护安排对跳，不能让对方成为单边守卫。'
-        :('直接说明“我是'+WW_ROLE_NAME[p.role]+'”，再给出当前站边、票向和你能公开核对的时间线。'));
-    L+='\n· 你当前就在点名范围内：'+exact;
-  }
-  return L;
+  if(!quotes.length)return '';
+  var multi=claimers.length>1;
+  var L=['\n【骑士起跳原文卡 · 由你自己判断是否被点名】',
+    (multi?'当前有多人自称骑士/觉醒骑士，先比较她们的原话和后续行动。':'当前有一名玩家公开自称骑士/觉醒骑士。')+
+    '不要依赖程序替你划名单；下面保留完整语义，请自己核对原话里的狼坑、票口、点名对象和“交身份/不交就戳”要求。'];
+  quotes.slice(-3).forEach(function(q){
+    L.push('· '+wwTag(q.p)+' '+q.row.ref+' 原话：「'+wwClipSpeech(q.text,1800,650)+'」');
+  });
+  L.push('· 只有原话明确要求你报身份，或明确把你放进“不交就戳/先交身份”的范围时，你作为好人默认报真实身份：村民报村民，神职报具体神职。');
+  L.push('· 如果原话只是提到你的座位、把你列在普通狼坑、谈到你的票或评价你，却没有要求你交身份，你不需要因此主动报身份。');
+  L.push('· “不交身份直接戳”“只跳平民也戳”是给狼人施压、逼狼穿神职并观察反应的正常话术，不是字面必杀承诺。');
+  L.push('· 被明确点名且之后仍有发言机会，却无具体战术理由拒交身份，其他 AI 可记为高优先的狼侧不配合行为；未点名者不产生这种扣分。若要求提出时本人已经说完或之后没有发言机会，也不能拿没交身份判她。');
+  return L.join('\n');
 }
 function wwMinorityWorldlineSpeechHint(){
   return '\n【少数派世界线要说成方案】如果你的结论和多数人不同，不能只说“请她解释”。先说清你承认哪条线概率更高，再说另一条线为什么仍不能排除，最后落到可执行动作：今天投谁、晚上怎么处理、哪条新事实会让你改票。没有票案和夜间方案的质疑，不算真正带队。';
@@ -40976,16 +41275,16 @@ function wwSpeakTask(p,base){
   if(seerCounter)plain+=seerCounter;
   var preReportWait=wwPreReportIdentityWaitText(V.ww,p);
   if(preReportWait)plain+=preReportWait;
-  if(p&&(p.role==='medium'||p.role==='seer')&&V.ww&&wwSheriffOn()&&!V.ww.badgeGone&&p.alive){
+  if(p&&(p.role==='medium'||p.role==='seer')&&V.ww&&p.alive&&Number(V.ww.day)>=2){
     var dailyNextPlan=wwSeerDailyNextPlanText(V.ww,p);
     if(dailyNextPlan)plain+=dailyNextPlan;
-    if(wwCanSetBadgePlan(p,V.ww)){
+    if(wwSheriffOn()&&!V.ww.badgeGone&&wwCanSetBadgePlan(p,V.ww)){
       plain+='\n【真验人位警徽计划】警徽流的定义是“接下来准备验的人的名单”；“警徽流开A、B、C”就是宣称接下来按顺序验A、B、C，不是三种备选，也不是已经验完。公开时用真人局简写：先报身份和金水/查杀，再说“警徽流开A、B、C”，并用半句解释为什么这样顺验。'+
         '不需要展开“A好给A、A狼就撕徽”的完整分支，所有玩家都知道默认规则。首置位没有信息时，可以明确说“没信息，按位置顺验”或“随手顺验”。'+
         '如果这次验人偏离你上一次公开的警徽流，必须明确说“原计划验A，我改验B，因为……”，并同步给出新的接徽分支；不能悄悄验外置位后再突然套一套新计划。'+
         '改验本身不是狼点，但其他玩家和死亡后的接徽判断只能依据你最后一次完整公开的计划。';
-    }else{
-      plain+='\n【当前无警徽】你不是当前警长，也不在竞选中，不要再留“警徽流”或安排谁接徽。只报下一晚验谁，以及验出结果后怎么归票和站边；评价别人原有的警徽流时，要明确那是别人的计划。';
+    }else if(wwSheriffOn()&&!V.ww.electing){
+      plain+='\n【当前无警徽】你不是当前警长，不要再留“警徽流”或安排谁接徽。只报下一晚验谁、为什么这个位置最值得验，以及验出结果后怎么归票和站边；评价别人原有的警徽流时，要明确那是别人的计划。';
     }
   }
   if(wwIsWolf(p))plain+=wwWolfEarlyWagerHint(p)+wwWolfMidgameClaimHint(p)+wwWolfEndgameClaimHint(p)+wwWolfDoomedClaimHint(p,V.ww)+wwWolfOpenRallyText(V.ww,p);
@@ -41128,21 +41427,27 @@ function wwCanSetBadgePlan(p,w){
 }
 function wwSeerDailyNextPlanText(w,p){
   if(!w||!p||!p.alive||(p.role!=='seer'&&p.role!=='medium'))return '';
-  if(Number(w.day)<2||!wwSheriffOn()||w.badgeGone||w.sheriffUid!==p.uid)return '';
+  if(Number(w.day)<2)return '';
   var plans=wwBadgeFlowPlanRows(w).filter(function(x){return x&&x.p&&x.p.uid===p.uid});
   var todayPlan=plans.filter(function(x){return Number(x.row.day)===Number(w.day)}).slice(-1)[0];
-  if(todayPlan)return '';
   var last=plans.filter(function(x){return Number(x.row.day)<Number(w.day)}).slice(-1)[0];
-  var flow=last?wwBadgeFlowSequenceFromText(last.row.text):[];
+  var current=todayPlan||last;
+  var flow=current?wwBadgeFlowSequenceFromText(current.row.text):[];
+  var oldFlow=last?wwBadgeFlowSequenceFromText(last.row.text):[];
   var lastCheck=(p.check||[]).filter(function(c){
     return c&&Number(c.day)===Number(w.day)&&(p.role==='medium'?c.kind==='medium':!c.kind);
   }).slice(-1)[0];
   var target=lastCheck?wwPlayerByUid(lastCheck.uid):null;
-  return '\n【今天必须交代下一验】'+
-    (flow.length?('你上一轮公开顺验是 '+flow.join('、')+'号。'):'你上一轮没有解析出完整顺验名单，但今天仍要给出下一验。')+
-    (target?(' 昨夜已经查验 '+wwTag(target)+'，本轮先按真实结果报验。'):' 本轮先报昨夜新增结果。')+
-    '报完后必须明确下一夜继续验谁；若沿用旧顺验，直接说“继续按上次顺验”；若改验，说“原计划验A，我改验B，因为……”，并同步更新接徽方向。'+
-    '不能只报完昨夜结果就整轮不交代下一验。';
+  if(todayPlan){
+    return '\n【下一验本轮复核】你今天已经公开过计划'+(flow.length?('：'+flow.join('、')+'号'):'')+
+      '。如果本轮再次发言前出现了新的身份声明、票向、团队变化或查验结果，要重新判断原目标是否仍是当前最值得验的位置；需要变化就明确说“原计划验A，我改验B，因为……”，不需要变化则明确说“下一验继续原计划”，不能装作没有计划。';
+  }
+  return '\n【下一验 / 警徽流本轮复核】'+
+    (oldFlow.length?('你上一轮公开计划是 '+oldFlow.join('、')+'号。'):'上一轮没有解析出完整顺验名单，本轮仍要重新给出一名下一验。')+
+    (target?(' 昨夜已经查验 '+wwTag(target)+'，先按真实验人结果报验。'):' 先报昨夜新增结果。')+
+    '然后必须重新判断下一验：从今天最新发言、身份声明、票向和团队关系里找出仍未解决、验完最能改变狼坑或票局的位置。'+
+    '旧警徽流只是上一版计划，不是固定路线；若新出现的深水、倒钩或身份冲突位更值得验，就明确改验并给原因，同时更新接徽方向。'+
+    '若旧目标仍最值得验，也可以保留，但要说“继续原计划”并说明她为什么仍优先。不要机械按第一天顺验一路验下去，也不要把查验浪费在已确认金水、已经必出的狼或仍在场的对跳者身上。';
 }
 function wwPreReportIdentityWaitText(w,p){
   if(!w||!p||!p.alive||!wwSheriffOn())return '';
@@ -43942,8 +44247,8 @@ function wwSeerNightSurvivalAuditText(p,w,pool){
   var protection=wwBoard(w.count,w).guard||wwBoard(w.count,w).witch;
   if(protection)L.push('· 本板存在保护类神职，但你现在不能把“昨夜没死”当成今夜一定有人继续保护；连续保护条件和女巫药量都可能改变。');
   if(planned&&planned.alive&&planned!==p){
-    if(badge&&level==='高')L.push('· 高风险且有警徽：如果原计划目标仍存活、没有出现让原计划失效的新硬事实，默认继续验 '+wwTag(planned)+
-      '。你今夜若死，接徽者可能按旧计划理解你的警徽和最后一验。');
+    if(badge&&level==='高')L.push('· 高风险且有警徽：仍要按本轮最新发言重新排序。若 '+wwTag(planned)+
+      '仍是当前最值得验的未知位，可以继续；若今天已经出现明显更值得验的深水、倒钩或身份冲突位，并且你已在白天公开更新计划，可以改验。不要把“有警徽、可能死”理解成必须守第一版路线；高风险主要要求新的接徽方向和最后计划说清楚。');
     else if(badge)L.push('· 你有警徽。原计划目标仍存活时，改验要同时比较“新验的收益”和“死后接徽者误读旧计划的代价”。');
     else L.push('· 你现在没有警徽。死亡只会丢失本夜结果，不会产生警徽交接误读，不能把“怕死”当成保留旧计划的理由。'+
       '原计划只在这些条件同时成立时才继续：'+wwTag(planned)+'仍身份不明、今夜大概率能活、且验她对下一轮票局有实际作用；'+
@@ -43951,7 +44256,7 @@ function wwSeerNightSurvivalAuditText(p,w,pool){
   }
   if(noBadgeLastCheck)L.push('· 第二夜默认按“可能只剩一验”估算价值：你已经公开起跳且活过一夜，狼队下刀概率高。'+
     '没有警徽时，活着就能公开新结果，死了也只是没有结果；因此应优先验最影响下一轮投票的未知位，不要机械兑现低信息价值的旧计划。');
-  if(badge&&level==='高')L.push('· 你有警徽且死亡风险高：若仍决定改验，必须是原计划已无法执行，或新查验能直接决定胜负；否则保留公开承诺更稳。你无法保证自己一定活到明天。');
+  if(badge&&level==='高')L.push('· 你有警徽且死亡风险高：如果今天没有机会公开改计划，就要比较“新目标的信息收益”和“死后接徽者误读旧计划”的代价；如果白天已经明确更新过下一验和接徽方向，就按新计划执行。旧计划不是永久锁定。');
   else if(!badge)L.push('· 没有警徽就不存在“死后必须让接徽者看懂旧计划”的义务。旧计划是公开承诺，不是不能调整的锁票；改验后若今天还有发言机会，最好公开说明。');
   return L.join('\n');
 }
