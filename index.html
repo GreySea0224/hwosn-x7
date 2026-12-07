@@ -16718,6 +16718,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-07 · 骑士可信度、聊爆语感与时间线】
+狼人杀警徽流现在会按警上人数判断：如果 12 人局有 10～11 人上警、警下只剩一两个位置，首个验人位把警徽流全开警上不算异常；警下人数正常却全验警上后置位，才会成为显著狼点。首日无人死亡且只有一人明确跳骑士/觉醒骑士时，默认高可信，狼人没有真正的决斗能力；其他好人可以反对骑士的狼坑和推理，不能因此否认她的身份。被骑士明确点名且之后还有发言机会的好人，要直接报真实身份，不能用“不信她推理、想藏神”拒交。真人明确说某句“聊爆”时，AI 会先引用原句核对语义，例如区分“有身份”和“跳身份”，不能只说这是普通措辞；AI 若把“先发生某句、所以某人随后才回应”当证据，也会先核对两段发言的真实先后，防止因果时间线倒置。
+
 【最近更新 · 2026-12-07 · 狼人杀自然说话】
 狼人杀 NPC 和角色现在会按自己的性格自然开口，不再统一说“我认、我不接、这账我记着、很稳、很重”这类压缩口癖。同意、不同意、凭感觉判断都可以有自己的语气和换词方式，不会固定复读几句示范；公开发言、警上发言、遗言、夜间密会和赛后感想都会提醒少用内部分析腔、别教人，也别用“先立规矩、把边界说清、结论先放这”的口气。NPC 人设里原有的“我认、给结论、先收一下”等种子口癖也已清理。
 
@@ -17205,7 +17208,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=210;  /* 210：狼人杀自然说话 */
+const GUIDE_VER=211;  /* 211：骑士可信度、聊爆语感与时间线 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36162,6 +36165,68 @@ function wwSilverWaterOverlapText(w){
     '\n· 狼队知道首夜刀了谁，真女巫知道解药救了谁；机械狼若学过女巫，也会知道同一个银水。因此后报者说出同一个银水是正常共享刀口，不是“编不出新东西”。'+
     '\n· 银水重复不能证明后报者是真女巫，也不能证明她是假女巫或机械女巫。它只能说明这条银水不是后报者的独立证据；真假仍需看毒口、双死、药况时序、票型和后续行为。';
 }
+function wwHumanChatBlastSemanticText(w){
+  if(!w||!w.players)return '';
+  var user=(w.players||[]).filter(function(p){return p&&p.isUser&&p.alive})[0];
+  if(!user)return '';
+  var rows=wwPublicEventRows(w),hits=rows.filter(function(r){
+    return r&&r.uid===user.uid&&/聊爆/.test(String(r.text||''));
+  }).slice(-2);
+  if(!hits.length)return '';
+  var L=['【真人“聊爆”语感核对】'];
+  hits.forEach(function(r){
+    var targetSeq=wwFirstOtherSeat(r.text,user.seq),target=wwPlayerByUidTarget(w,targetSeq);
+    var source=null;
+    if(target)source=rows.filter(function(x){
+      return x&&x.uid===target.uid&&Number(x.day)===Number(r.day)&&Number(x.idx)<Number(r.idx)&&
+        /(?:有身份|跳身份|查杀|身份)/.test(String(x.text||''));
+    }).slice(-1)[0]||null;
+    L.push('· '+wwTag(user)+'在 '+r.ref+' 明确说“聊爆”：「'+wwClipSpeech(r.text,260,120)+'」');
+    if(source)L.push('  ↳ 被指原话来源：'+wwTag(target)+' '+source.ref+'「'+wwClipSpeech(source.text,260,120)+'」');
+    if(/有身份|跳身份/.test(r.text+(source?source.text:''))){
+      var checked=null;
+      if(source){
+        var cm=String(source.text||'').match(/(?:验的是|查杀|摸的是|查验)[^。！？!?；;\n]{0,16}?(\d{1,2})\s*号|(\d{1,2})\s*号[^。！？!?；;\n]{0,10}(?:查杀|是狼)/);
+        if(cm)checked=wwPlayerByUidTarget(w,Number(cm[1]||cm[2]));
+      }
+      L.push('  ↳ “有身份”是在说目标可能有身份牌；“跳身份”是条件式地说目标之后若主动报身份。'+
+        (target?wwTag(target)+'先报别人查杀'+(checked?('（对象是 '+wwTag(checked)+'）'):''):'那位验人位先报别人查杀')+
+        '，却又留下“有身份，下一轮说清楚”的入口，至少是明显的语感/视角不顺。');
+    }
+    L.push('  ↳ 真人明确点出这句时，不能只用“也可能是留表水”或“算普通措辞”结束。要么把它作为高优先狼点，要么具体解释该角色从自己的底牌出发为什么一定会这样措辞。');
+  });
+  return L.join('\n');
+}
+function wwCausalSpeechOrderAuditText(w){
+  if(!w||!w.players)return '';
+  var rows=wwPublicEventRows(w).filter(function(r){return r&&Number(r.day)===Number(w.day)}),out=[],seen={};
+  rows.forEach(function(r){
+    var t=String(r.text||'');
+    if(!/(?:首提|最先说|最早说|先说|刚才说)/.test(t)||!/(?:转头|随后|于是|才|当场|接指控)/.test(t))return;
+    var claim=t.match(/(\d{1,2})\s*号[^。！？!?；;\n]{0,24}?(?:首提|最先说|最早说|先说|刚才说)\s*(\d{1,2})\s*号/);
+    var rest=claim?t.slice(Number(claim.index||0)+String(claim[0]||'').length):t;
+    var response=rest.match(/(\d{1,2})\s*号[^。！？!?；;\n]{0,24}?(?:转头|随后|于是|才|当场)[^。！？!?；;\n]{0,48}(?:警徽流|验|站边|回应|接指控)/);
+    if(!claim||!response)return;
+    var accuser=wwPlayerByUidTarget(w,Number(claim[1])),target=wwPlayerByUidTarget(w,Number(claim[2])),responder=wwPlayerByUidTarget(w,Number(response[1]));
+    if(!accuser||!target||!responder)return;
+    var source=rows.filter(function(x){
+      return x&&x.uid===accuser.uid&&Number(x.idx)<Number(r.idx)&&wwMentionsSeq(x.text,target.seq)&&
+        /(?:聊爆|查杀|指控|质疑)/.test(String(x.text||''));
+    }).slice(-1)[0]||null;
+    var reply=rows.filter(function(x){
+      return x&&x.uid===responder.uid&&Number(x.idx)<Number(r.idx)&&wwMentionsSeq(x.text,accuser.seq)&&
+        /(?:警徽流|验|站边|回应)/.test(String(x.text||''));
+    }).slice(-1)[0]||null;
+    if(!source||!reply||Number(reply.idx)>=Number(source.idx))return;
+    var key=r.uid+'|'+source.ref+'|'+reply.ref;
+    if(seen[key])return;seen[key]=1;
+    out.push('· '+wwTag(r.p)+'在 '+r.ref+' 把“'+wwClipSpeech(t,160,70)+'”写成因果；但 '+reply.ref+' 的「'+wwClipSpeech(reply.text,110,45)+
+      '」发生在 '+source.ref+' 的「'+wwClipSpeech(source.text,110,45)+'」之前。先后关系倒置，所谓“随后/转头/当面接指控”不成立。');
+  });
+  if(!out.length)return '';
+  return '【发言因果顺序核对】\n'+out.slice(-2).join('\n')+
+    '\n· 这类把后发生的指控写成先发生动作的原因，是高优先时间线错误；不能反过来当成某人“敢接指控”的好人证据。';
+}
 function wwCurrentTurnText(w,p){
   if(!w||!w.players||!w.players.length)return '';
   var alive=w.players.filter(function(x){return x&&x.alive});
@@ -36200,6 +36265,10 @@ function wwCurrentTurnText(w,p){
   if(mechanicHunterTopic)L.push(mechanicHunterTopic);
   var quoteDispute=wwQuoteDisputeEvidenceText(w);
   if(quoteDispute)L.push(quoteDispute);
+  var humanBlast=wwHumanChatBlastSemanticText(w);
+  if(humanBlast)L.push(humanBlast);
+  var causalOrder=wwCausalSpeechOrderAuditText(w);
+  if(causalOrder)L.push(causalOrder);
   var mechanicJump=wwMechanicJumpClarificationText(w);
   if(mechanicJump)L.push(mechanicJump);
   var seerSelfAttack=wwSeerSelfAppliedAttackText(w);
@@ -37059,6 +37128,20 @@ function wwBadgeFlowStrategy(w,x){
   order.forEach(function(p,i){if(p&&p.uid===x.p.uid)selfIdx=i});
   var prior=selfIdx>=0?selfIdx:0;
   var up=[],off=[],rear=[];
+  var aliveTotal=(w.players||[]).filter(function(p){return p&&p.alive}).length;
+  var policeTotal=(w.policeAll||[]).length;
+  var offTotal=Math.max(0,aliveTotal-policeTotal);
+  var policeNearlyFull=offTotal<=2;
+  var firstVerifier=true;
+  try{
+    var allRows=wwPublicEventRows(w),claimRows={};
+    allRows.forEach(function(r){if(r&&r.ref)claimRows[r.ref]=r});
+    firstVerifier=!(wwSeerCommitmentLedger(w).claims||[]).some(function(c){
+      if(!c||!c.p||c.retractedDay||c.p.uid===x.p.uid)return false;
+      var cr=claimRows[c.ref];
+      return !!(cr&&x.row&&Number(cr.idx)<Number(x.row.idx));
+    });
+  }catch(e){}
   flow.forEach(function(seq){
     var q=wwPlayerByUidTarget(w,seq);
     if(!q)return;
@@ -37078,13 +37161,28 @@ function wwBadgeFlowStrategy(w,x){
     };
   }
   var score=0,verdict='策略中性';
-  if(prior===0){
-    if(!off.length){score=-2;verdict='首置位前面没有信息，却把主要验位放在警上，信息收益偏低，预面下降'}
+  if(firstVerifier){
+    if(policeNearlyFull&&up.length){
+      score=0;
+      verdict='警上接近满场，警下只剩 '+offTotal+' 个可验位置；顺验全开警上不构成异常';
+    }
+    else if(!off.length&&up.length>=2){
+      score=-3;
+      verdict='首个验人位前面信息很少，警下仍有 '+offTotal+' 个未知位却一个不验，顺验全落警上后置；这是显著狼面，应当作为主狼点';
+    }
+    else if(rear.length>=2&&up.length>off.length){
+      score=-2;
+      verdict='首个验人位的警徽流主要落在警上后置位，而警下仍有 '+offTotal+' 个未知位；信息收益明显偏怪，应明显降低预面';
+    }
     else if(up.length>off.length){score=-1;verdict='首置位警上目标偏多，信息收益一般偏怪，预面略降'}
     else if(off.length>=up.length){score=1;verdict='首置位以警下为主要验位，信息收益更合理，预面略升'}
   }else{
-    if(!off.length){score=-1;verdict='已有前置发言，却完全不留警下未知位，除非原话把前置听感和这样选验的理由说透，否则视野和信息收益都偏怪'}
-    else if(up.length>off.length&&rear.length){score=-1;verdict='已有前置发言，仍把较多验位放在警上后置位，除非原话给出明确理由，否则信息收益偏怪'}
+    if(policeNearlyFull&&up.length){
+      score=0;
+      verdict='警上接近满场，警下只剩 '+offTotal+' 个可验位置；不顺验警下不构成异常';
+    }
+    else if(!off.length){score=-1;verdict='已有前置发言，却完全不留警下未知位，除非原话把前置听感和这样选验的理由说透，否则视野和信息收益都偏怪'}
+    else if(up.length>off.length&&rear.length){score=-2;verdict='已有前置发言，仍把较多验位放在警上后置位，且警下还有 '+offTotal+' 个未知位，信息收益明显偏怪'}
     else if(!up.length){score=0;verdict='已有前置发言但选择全开警下；这不违规，是否合理要看她有没有给前置位听感、并说清为什么不进验'}
     else if(off.length>=up.length){score=1;verdict='已有前置发言，同时覆盖警下未知位；仍需结合她对前置位的听感和进验理由判断视野是否完整'}
   }
@@ -37093,12 +37191,12 @@ function wwBadgeFlowStrategy(w,x){
       '；顺验中警上 '+up.length+' 个'+(up.length?'（'+up.join('、')+'号）':'')+
       '、警下 '+off.length+' 个'+(off.length?'（'+off.join('、')+'号）':'')+
       (rear.length?'、警上后置位 '+rear.length+' 个（'+rear.join('、')+'号）':'')+
-      '。'+verdict+'。这只是预面/通灵面的弱到中等证据，不是翻牌铁证',
+      '。'+verdict+'。'+(score<=-2?'这是可以进入站边和主票比较的显著狼面，不是主持人翻牌。':'这只是预面/通灵面的弱到中等证据，不是翻牌铁证'),
     score:score,flow:flow,up:up,off:off,rear:rear
   };
 }
 function wwBadgeFlowSequenceFromText(txt){
-  var s=String(txt||''),re=/(?:(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验|继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2})*)/g;
+  var s=String(txt||''),re=/(?:(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验|继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}\s*号?(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2}\s*号?)*)/g;
   var m,best=null,bestScore=-99;
   while((m=re.exec(s))){
     var prefix=s.slice(Math.max(0,m.index-80),m.index);
@@ -40034,16 +40132,21 @@ function wwAwakenedKnightPressureText(w,p){
   });
   if(!quotes.length)return '';
   var multi=claimers.length>1;
+  var firstDayNoDeath=Number(w.day)===1&&(w.players||[]).every(function(q){return !q||q.alive});
   var L=['\n【骑士起跳原文卡 · 由你自己判断是否被点名】',
     (multi?'当前有多人自称骑士/觉醒骑士，先比较她们的原话和后续行动。':'当前有一名玩家公开自称骑士/觉醒骑士。')+
     '不要依赖程序替你划名单；下面保留完整语义，请自己核对原话里的狼坑、票口、点名对象和“交身份/不交就戳”要求。'];
+  if(!multi&&firstDayNoDeath){
+    L.push('· 首日无人死亡且只有一人明确自称骑士/觉醒骑士，默认按高可信骑士处理。狼人没有真正的连锁决斗能力，悍跳骑士会在实际决斗时立刻暴露，因此不能因为她的推理差、狼坑不准或态度强硬就把这身衣服当成假的。');
+  }
   quotes.slice(-3).forEach(function(q){
     L.push('· '+wwTag(q.p)+' '+q.row.ref+' 原话：「'+wwClipSpeech(q.text,1800,650)+'」');
   });
   L.push('· 只有原话明确要求你报身份，或明确把你放进“不交就戳/先交身份”的范围时，你作为好人默认报真实身份：村民报村民，神职报具体神职。');
   L.push('· 如果原话只是提到你的座位、把你列在普通狼坑、谈到你的票或评价你，却没有要求你交身份，你不需要因此主动报身份。');
   L.push('· “不交身份直接戳”“只跳平民也戳”是给狼人施压、逼狼穿神职并观察反应的正常话术，不是字面必杀承诺。');
-  L.push('· 被明确点名且之后仍有发言机会，却无具体战术理由拒交身份，其他 AI 可记为高优先的狼侧不配合行为；未点名者不产生这种扣分。若要求提出时本人已经说完或之后没有发言机会，也不能拿没交身份判她。');
+  L.push('· 被明确点名且之后仍有发言机会，作为好人默认直接报真实身份：村民报村民，神职报具体神职。“不信骑士的推理、想继续藏神、觉得她逻辑差”都不是拒交身份的充分理由；有别的骑士对跳、主持人排除或明确身份冲突时才另算。'+
+    '确实没有发言机会时，不能拿没交身份判她；未点名者也不产生这种扣分。');
   return L.join('\n');
 }
 function wwMinorityWorldlineSpeechHint(){
@@ -40796,6 +40899,7 @@ function wwDayPlayStyleNeutralityText(p,w,forVote){
     '第一天或信息不足时使用位置学、相邻座位范围、警上警下分布做初步猜测，是真人局常见打法；若本人明确说“纯位置学、信息不足、只是暂猜”，只能当待更新假设，不能要求她像已经掌握硬证据一样解释，也不能事后用“当时没讲圆”直接定狼。抿牌、抿相、观察表情、凭感觉判断、不想重复已经说烂的发言而提出新狼坑、暂时说“票X或票Y”，也都是正常打法；你可以不采用一次，但不能多人轮流要求她证明感觉，也不能只因为这些表达就认定她找狼不认真。'+
     '“搅水”不能拿来泛指听感、表情判断、直觉或两个候选票。只有存在具体行为冲突时才可以讨论，例如实际票向与明确锁票承诺不符且没有新事实、故意同时替两边打票、把没有发生的票型说成已经发生，或前后给出互相冲突的事实。没有这类可核验冲突时，只能说“我还是不太信”或“我不认同这个判断”，不能说她在搅水。'+
     '好人保人不需要先验。听感、逻辑拆解、排除法、票型、团队结构和发言一致性都可以成为保人依据；“没有验她就保她”本身不是狼点。要讨论共边，必须指出她保的具体逻辑哪里错、被保者有什么硬矛盾，或这次保人实际为狼队带来了什么收益。'+
+    '“结论”和“支持结论的理由”要分开。好人可以认为某人是狼，同时指出另一个好人攻击她的理由不成立；这不是自相矛盾，也不是帮对面拆火。只有她因此放弃自己的狼坑、改站被自己确认为狼的人，才算真正的前后冲突。'+
     '被验目标后来夜里死亡，只让这条结果的公开作证变弱，不会让它变成“验空”；预言家不能预知狼刀。不能要求预言家“别验到死人”，也不能用“死了所以不能交差”作为主狼点。'+
     '普通村民没有被查杀、没有被架成当天抗推位、也不是多验人线竞争时，不要主动预曝“我是村民”。尤其验人位刚说下一晚准备验她、但还没有真正报验时，必须等报验后再决定是否确认身份，不能提前把自己的底牌送出去让这次查验失去核对价值。被精确报到身份、被查杀、被重点抗推，或亮身份能实际改变站边和票局时，仍应正常回应。'+
     '被查杀者明确自称村民时，按普通村民规则判断：她没有夜间行动和主动技能，不要求交代夜间时间线或技能；第一天还没有历史票，没有过往票向也正常。本人已经说出的当前票向、身份声明、对查验和对手发言的回应仍要核对。村民声索本身不能证明好人，也不能单独证明狼，必须指出具体发言冲突。尤其“A报B查杀、B自称村民”只是B否认查杀，不是已经确认B底牌；如果A是真通灵、B是狼，B也会自称村民。不能写成“A拿不出对上B底牌的东西”或“查杀撞村民所以A假”作为硬伤；可以先写“若相信B是村民，则A为假验”，但同时保留A真、B狼作出同样回应的世界线。'+
