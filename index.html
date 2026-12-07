@@ -16718,6 +16718,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-07 · 前刚后放预声明与警下金风险】
+狼人杀的“前刚后放”现在明确是提前声明：玩家可以首置位发言，当时还没有任何验人位起跳；其中的“前、后”只看两名验人位的起跳顺序，不看声明者的座位。零名或一名起跳者时只算等待，不能评价为空放、没头没尾或无效。正确的“验人风险与力度”卡也补了硬边界：警下玩家没有警上发言机会，“警下金能随时在警上反水”是错误前提，不能拿它给报验者增加验人力度或换词复读；警上已经发过言的金水，风险反而较小。
+
 【最近更新 · 2026-12-07 · 前刚后放】
 狼人杀警上有人提到“前刚后放”时，现在会加载一张自报打法原话卡，只列谁在什么时候说过、两名起跳者的顺序和当前退水状态，由 AI 自己读原话判断谁是真的在打这个操作，程序不替人指认。定义是：明确声明前刚后放的玩家不退水就站前置位起跳者，退水就站后置位起跳者；没声明的人不能这样解释。只有正好两名有效验人位时自动给出对应模板，三名以上不自动判断。通灵师板里，“身份发爆”优先于前刚后放：若通灵师报错声明者身份，不退水首先是反驳错误身份；两名都报时先看谁发对、谁发错，再由正确结果决定支持方向，前刚后放只作方向一致时的辅助解释。
 
@@ -17214,7 +17217,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=213;  /* 213：前刚后放 */
+const GUIDE_VER=214;  /* 214：前刚后放预声明与警下金风险 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36101,16 +36104,23 @@ function wwFrontHoldBackReleaseText(w){
     var ar=claimRow[a.ref],br=claimRow[b.ref];
     return (ar?Number(ar.idx):9999)-(br?Number(br.idx):9999);
   });
+  var firstClaimIdx=claims.length&&claimRow[claims[0].ref]?Number(claimRow[claims[0].ref].idx):-1;
   var claimName=wwBoard(w.count,w).medium?'通灵师':'预言家';
   var L=['【前刚后放 · 自报打法原话卡】',
-    '· 这张卡只说明警上有人提到了“前刚后放”，不替 AI 判断谁真的在打这个操作。引用、反问、否定、玩笑或第三人转述，都要回完整原话自己判断。'];
+    '· 这张卡只说明警上有人提到了“前刚后放”，不替 AI 判断谁真的在打这个操作。引用、反问、否定、玩笑或第三人转述，都要回完整原话自己判断。',
+    '· 前刚后放是提前声明：声明者可以首置位发言、当时一个验人位都还没起跳。“前、后”只指本轮两名'+claimName+'的起跳顺序，与声明者自己的座位前后无关。'];
   mentions.slice(-6).forEach(function(r){
     var retired=(w.policeWaterDone&&w.policeWaterDone[r.uid])?((w.policeRetired||[]).indexOf(r.uid)>=0?'已退水':(w.policeUp||[]).indexOf(r.uid)>=0?'不退水、继续竞选':'退水状态不明'):'退水决定尚未完成';
-    L.push('· '+wwTag(r.p)+' '+r.ref+' 原话：「'+wwClipSpeech(r.text,360,160)+'」；当前行动：'+retired+'。');
+    var timing='';
+    if(!claims.length)timing='当前还没有验人位起跳，属于正常提前声明';
+    else if(firstClaimIdx>=0&&Number(r.idx)<firstClaimIdx)timing='原话先于第一名起跳，属于正常提前声明';
+    else timing='原话发生在已有验人位起跳之后';
+    L.push('· '+wwTag(r.p)+' '+r.ref+' 原话：「'+wwClipSpeech(r.text,360,160)+'」；时机：'+timing+'；当前行动：'+retired+'。');
   });
-  L.push('· 定义：声明者不退水＝站前置位起跳者；声明者退水＝站后置位起跳者。只对 AI 确认本人明确在打前刚后放的玩家使用；没说的人不能套用。');
+  L.push('· 定义：声明者不退水＝站先起跳者；声明者退水＝站后起跳者。只对 AI 确认本人明确在打前刚后放的玩家使用；没说的人不能套用。'+
+    '不能因为声明时前面没人起跳，就把这个操作说成空放、没头没尾或无效。');
   if(claims.length===2){
-    L.push('· 当前公开'+claimName+'起跳顺序：前置位 '+wwTag(claims[0].p)+'（'+claims[0].ref+'）→ 后置位 '+wwTag(claims[1].p)+'（'+claims[1].ref+'）。');
+    L.push('· 当前公开'+claimName+'起跳顺序：先起跳 '+wwTag(claims[0].p)+'（'+claims[0].ref+'）→ 后起跳 '+wwTag(claims[1].p)+'（'+claims[1].ref+'）。');
     var identityLines=[];
     claims.forEach(function(c){
       (c.checks||[]).forEach(function(x){
@@ -36122,13 +36132,13 @@ function wwFrontHoldBackReleaseText(w){
     });
     if(identityLines.length)L.push('· 与本操作相关的精确身份结果：\n'+identityLines.filter(function(x,i,a){return a.indexOf(x)===i}).join('\n'));
     if(wwBoard(w.count,w).medium){
-      L.push('· 【通灵师板优先级：身份发爆 > 前刚后放】先核对公开原话和声明者自己的真实底牌。若某个起跳者报错了声明者身份，声明者不退水首先是在否认错误身份，不能机械读成“不退水就是站前置位”；如果另一名起跳者存在，再比较她是否相对支持另一边。'+
+      L.push('· 【通灵师板优先级：身份发爆 > 前刚后放】先核对公开原话和声明者自己的真实底牌。若某个起跳者报错了声明者身份，声明者不退水首先是在否认错误身份，不能机械读成“不退水就是站先起跳者”；如果另一名起跳者存在，再比较她是否相对支持另一边。'+
         '如果两名起跳者都报了声明者身份，先比较谁发对、谁发错，再由正确结果决定实际支持方向；前刚后放只能在方向一致时作为辅助解释。没有精确身份结果涉及声明者时，才按退水/不退水默认解释。');
     }
   }else if(claims.length>2){
     L.push('· 当前公开'+claimName+'起跳者有 '+claims.length+' 名：'+claims.map(function(c){return wwTag(c.p)}).join('、')+'。三个及以上不自动套用前刚后放，避免把“前、后”错误对应到多人；只保留自报原话和退水事实。');
   }else{
-    L.push('· 当前只识别到 '+claims.length+' 名公开'+claimName+'起跳者，不足以自动套用前刚后放的两人对应关系；由 AI 结合完整原话自行判断。');
+    L.push('· 当前只识别到 '+claims.length+' 名公开'+claimName+'起跳者，处于预声明等待阶段；不能现在评价为空放或无效，等两名起跳者都出现后再看退水结果。');
   }
   return L.join('\n');
 }
@@ -39207,6 +39217,7 @@ function wwMinorWordingOnly(txt){
 }
 function wwQuestionLacksHardBasis(txt,w){
   var s=String(txt||'');
+  if(/前刚后放/.test(s)&&/(?:前面|当时)[^。！？!?；;\n]{0,20}(?:没人|还没有|没有)[^。！？!?；;\n]{0,12}起跳|打在空处|没头没尾|空放/.test(s))return true;
   if(/(?:查杀|狼人)/.test(s)&&/(?:不认|不承认|否认|顶回)/.test(s)&&/(?:解释|讲清|为什么|凭什么|没答|没说明)/.test(s))return true;
   if(wwKillNoGoldAttackText(s,w))return true;
   if(wwStyleAccusationOnly(s))return true;
@@ -49421,7 +49432,8 @@ function wwSeerTermBoundaryText(w){
 function wwRiskStrengthRuleText(){
   return '\n【验人风险与力度方向 · 硬规则】这里的“验人风险”只指：如果该起跳者是假预，这条验人可能被目标当场反水、与真验撞车或很快被事实打破的代价。'+
     '假跳风险越大＝这条验人力度越大；验人力度大只能作为该起跳者偏真的弱支持证据，不能单独翻牌。风险大绝不能说成该起跳者的狼点，也不能因为A的风险更大就反过来支持风险更低的B。'+
-    '反过来，假跳风险小只表示造假成本低，不能给该起跳者增加好人面。高风险也可能被“搏杀预言家”等大胆战术主动利用，所以它只是弱支持，不是必胜证明。';
+    '反过来，假跳风险小只表示造假成本低，不能给该起跳者增加好人面。高风险也可能被“搏杀预言家”等大胆战术主动利用，所以它只是弱支持，不是必胜证明。'+
+    '警下玩家本来就没有警上发言机会，因此“警下金可以随时在警上反水”是错误前提；警上已经发过言的金水，风险反而较小。不能拿“警下金能警上反水”给报验者增加验人力度，也不能换一种说法反复使用这条错误风险论。';
 }
 function wwPoliceBountySeerText(w,p){
   if(!w||w.phase!=='day'||!wwSheriffOn()||Number(w.day)!==1||!(w.policeAll||[]).length)return '';
