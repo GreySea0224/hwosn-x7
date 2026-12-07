@@ -16718,6 +16718,12 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-07 · 前刚后放】
+狼人杀警上有人提到“前刚后放”时，现在会加载一张自报打法原话卡，只列谁在什么时候说过、两名起跳者的顺序和当前退水状态，由 AI 自己读原话判断谁是真的在打这个操作，程序不替人指认。定义是：明确声明前刚后放的玩家不退水就站前置位起跳者，退水就站后置位起跳者；没声明的人不能这样解释。只有正好两名有效验人位时自动给出对应模板，三名以上不自动判断。通灵师板里，“身份发爆”优先于前刚后放：若通灵师报错声明者身份，不退水首先是反驳错误身份；两名都报时先看谁发对、谁发错，再由正确结果决定支持方向，前刚后放只作方向一致时的辅助解释。
+
+【最近更新 · 2026-12-07 · 遗言状态与替身结算】
+狼人杀里，普通好人上警说“站前置位就退水，站后置位就不退水”，现在明确属于正常的警徽归属和去留表达，不会再被当成骑墙。仍活着的骑士只会显示“最近公开分析”，不会再把活人的发言叫成遗言。生成遗言前会先给一张硬状态，列出当时谁还活着、谁已出局、公开翻牌、觉醒狼美人替身结算和实际骑士决斗次数；如果自己是替身并且知道自己是好人，会直接提示技能来源就是已确认的觉醒狼美人。遗言只限制不要逐人复述已经说过且没有新增事实的内容，不强制必须重新给狼坑；没有新内容可以短说。
+
 【最近更新 · 2026-12-07 · 骑士可信度、聊爆语感与时间线】
 狼人杀警徽流现在会按警上人数判断：如果 12 人局有 10～11 人上警、警下只剩一两个位置，首个验人位把警徽流全开警上不算异常；警下人数正常却全验警上后置位，才会成为显著狼点。首日无人死亡且只有一人明确跳骑士/觉醒骑士时，默认高可信，狼人没有真正的决斗能力；其他好人可以反对骑士的狼坑和推理，不能因此否认她的身份。被骑士明确点名且之后还有发言机会的好人，要直接报真实身份，不能用“不信她推理、想藏神”拒交。真人明确说某句“聊爆”时，AI 会先引用原句核对语义，例如区分“有身份”和“跳身份”，不能只说这是普通措辞；AI 若把“先发生某句、所以某人随后才回应”当证据，也会先核对两段发言的真实先后，防止因果时间线倒置。
 
@@ -17208,7 +17214,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=211;  /* 211：骑士可信度、聊爆语感与时间线 */
+const GUIDE_VER=213;  /* 213：前刚后放 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -35300,7 +35306,7 @@ function wwDeadWolfLastWordsText(w){
 }
 function wwConfirmedKnightClueText(w){
   if(!w||!(w.log||[]).length)return '';
-  var rows=wwPublicEventRows(w),out=[],seen={},confirmed={};
+  var rows=wwPublicEventRows(w),out=[],seen={},confirmed={},hasAlive=false;
   (w.log||[]).forEach(function(e){
     if(!e||e.k!=='sys')return;
     var t=String(e.text||''),m=t.match(/(?:觉醒骑士|骑士)\s*(\d{1,2})\s*号\s*决斗\s*(\d{1,2})\s*号/);
@@ -35311,20 +35317,22 @@ function wwConfirmedKnightClueText(w){
   function useLastWords(p,info){
     if(!p||seen[p.uid])return;
     seen[p.uid]=1;
+    if(p.alive)hasAlive=true;
     var says=rows.filter(function(r){return r&&r.uid===p.uid});
     var words=says.filter(function(r){return /^【遗言】/.test(String(r.text||''))}).slice(-1)[0]||null;
     var last=says.length?says[says.length-1]:null;
     var row=words||last,raw=row?String(row.text||'').replace(/^【遗言】/,''):'';
+    var isLast=!!words&&!p.alive;
     var role=p.role==='awakenedknight'?'觉醒骑士':'骑士';
-    var source=info?('主持人的实际决斗记录已确认她是'+role+'，本轮实际决斗目标是 '+info.targetSeq+'号。'):
+    var source=info?('主持人的实际决斗记录已确认她是'+role+'，本轮实际决斗目标是 '+info.targetSeq+'号。'+(p.alive?'她目前仍存活，没有留下遗言。':'')):
       ('她的遗言公开自称是'+role+'；身份没有经主持人翻牌时，只能把狼坑当作较强发言线索。');
     out.push('· '+wwTag(p)+'：'+source+
-      (raw?('完整遗言/最后公开分析：「'+wwClipSpeech(raw,700,300)+'」'):'没有留下可读取的完整遗言。'));
+      (raw?((isLast?'完整遗言':'最近一次公开分析'+(p.alive?'（她仍存活，不是遗言）':'（没有正式遗言）'))+'：「'+wwClipSpeech(raw,700,300)+'」'):'没有留下可读取的公开分析。'));
     var pit=raw.match(/(?:狼坑|最怀疑|怀疑位|票口)[^。！？!?；;\n]{0,120}/);
-    if(pit)out.push('  ↳ 遗言重点：'+pit[0]+'。');
+    if(pit)out.push('  ↳ '+(isLast?'遗言重点：':'公开分析重点：')+pit[0]+'。');
     var smoke=raw.match(/(?:是的话)?[^。！？!?；;\n]{0,18}女巫[^。！？!?；;\n]{0,14}毒\s*(\d{1,2})\s*号/);
     if(smoke)out.push('  ↳ 条件毒人建议：优先复核毒 '+Number(smoke[1])+'号；女巫可以因新的硬事实偏离，但不能无理由遗忘。');
-    out.push('  ↳ 后续发言和投票必须正面处理这条骑士遗言里的具体狼坑或票向：可以同意，也可以根据新证据反对，但不能完全跳过。');
+    out.push('  ↳ 后续发言和投票必须正面处理这条骑士公开分析或遗言里的具体狼坑或票向：可以同意，也可以根据新证据反对，但不能完全跳过。');
   }
   Object.keys(confirmed).forEach(function(uid){
     var p=wwPlayerByUid(uid);
@@ -35339,9 +35347,9 @@ function wwConfirmedKnightClueText(w){
     useLastWords(p,confirmed[p.uid]||null);
   });
   if(!out.length)return '';
-  return '【骑士遗言高优先级线索（死亡后仍保留）】\n'+out.join('\n')+
+  return (hasAlive?'【骑士公开分析线索（不能叫遗言）】\n':'【骑士遗言高优先级线索（死亡后仍保留）】\n')+out.join('\n')+
     '\n· 有实际决斗记录时，骑士身份可信度很高；只有遗言自称、没有公开技能结果时，仍要保留悍跳可能。'+
-    '无论哪种，骑士遗言中的狼坑、信任位和票向都是高优先级复核线索，不能在下一轮像没看见一样重新起盘。'+
+    '骑士公开分析和遗言中的狼坑、信任位和票向都是高优先级复核线索，不能在下一轮像没看见一样重新起盘；仍活着的骑士没有遗言，不能把她的公开发言叫成“骑士遗言”。'+
     '确认身份只证明她大概率是真骑士，不证明遗言里的每一步推理都正确，也不把她点的所有人都变成翻牌狼。'+
     '如果骑士用了“狼不会踩狼、被狼打一定是好人、狼支持的一定是狼”这类方向，后续仍要复核狼踩狼、做身份和垫飞世界线；'+
     '其中一人已经翻狼后，剩余目标不能用“她当时只是猜”轻描淡写，但也不能借骑士身份把错误推理封成事实。';
@@ -36047,6 +36055,131 @@ function wwSeerSurvivalPressureText(w,p){
    长历史记录随后再给，避免模型把上一轮的票口和已经退水的身份带进今天。 */
 /* 当前天已经公开的死讯和遗言，放在动态信息最前面。
    这里只搬运主持公告与死者原话，不判断谁是真神、谁一定是狼。 */
+function wwAwakenedSubstitutionRows(w){
+  if(!w||!(w.log||[]).length)return [];
+  var out=[],seen={};
+  (w.log||[]).forEach(function(e){
+    if(!e||e.k!=='sys')return;
+    var t=String(e.text||''),m=t.match(/挽歌幻象生效[：:]\s*(\d{1,2})\s*号\s*替代\s*(\d{1,2})\s*号/);
+    if(!m)return;
+    var subSeq=Number(m[1]),sourceSeq=Number(m[2]),key=subSeq+'|'+sourceSeq;
+    if(seen[key])return;seen[key]=1;
+    var sub=wwPlayerByUidTarget(w,subSeq),source=wwPlayerByUidTarget(w,sourceSeq);
+    if(sub&&source)out.push({sub:sub,source:source,text:t});
+  });
+  return out;
+}
+function wwAwakenedBeautySubstitutionText(w){
+  var rows=wwAwakenedSubstitutionRows(w);
+  if(!rows.length)return '';
+  return '【觉醒狼美人公开替身结算】\n'+rows.slice(-2).map(function(x){
+    return '· 系统公告“'+wwClipSpeech(x.text,180,80)+'”：'+wwTag(x.source)+'是本轮觉醒狼美人技能的公开来源，'+wwTag(x.sub)+'作为替身出局。'+
+      '这个公告已经明确'+wwTag(x.source)+'属于狼方觉醒狼美人，不能再说“她只是被替身选中、不一定有狼面”。'+
+      '替身本身的阵营不由替身关系自动公开；如果替身是好人本人，她知道自己的底牌，因此技能来源对她就是已确认狼人。';
+  }).join('\n');
+}
+function wwFrontHoldBackReleaseText(w){
+  if(!w||!w.players||!(w.policeAll||[]).length)return '';
+  var rows=wwPublicEventRows(w),police={};
+  (w.policeAll||[]).forEach(function(uid){police[uid]=1});
+  var mentions=rows.filter(function(r){
+    return r&&police[r.uid]&&/前刚后放/.test(String(r.text||''));
+  });
+  if(!mentions.length)return '';
+  var claimRow={},claimSeen={};
+  rows.forEach(function(r){if(r&&r.ref)claimRow[r.ref]=r});
+  var claims=[];
+  try{
+    (wwSeerCommitmentLedger(w).claims||[]).forEach(function(c){
+      if(!c||!c.p||claimSeen[c.p.uid]||!police[c.p.uid])return;
+      var cr=claimRow[c.ref];
+      if(cr&&Number(cr.day)!==1)return;
+      claimSeen[c.p.uid]=1;claims.push(c);
+    });
+  }catch(e){}
+  claims.sort(function(a,b){
+    var ar=claimRow[a.ref],br=claimRow[b.ref];
+    return (ar?Number(ar.idx):9999)-(br?Number(br.idx):9999);
+  });
+  var claimName=wwBoard(w.count,w).medium?'通灵师':'预言家';
+  var L=['【前刚后放 · 自报打法原话卡】',
+    '· 这张卡只说明警上有人提到了“前刚后放”，不替 AI 判断谁真的在打这个操作。引用、反问、否定、玩笑或第三人转述，都要回完整原话自己判断。'];
+  mentions.slice(-6).forEach(function(r){
+    var retired=(w.policeWaterDone&&w.policeWaterDone[r.uid])?((w.policeRetired||[]).indexOf(r.uid)>=0?'已退水':(w.policeUp||[]).indexOf(r.uid)>=0?'不退水、继续竞选':'退水状态不明'):'退水决定尚未完成';
+    L.push('· '+wwTag(r.p)+' '+r.ref+' 原话：「'+wwClipSpeech(r.text,360,160)+'」；当前行动：'+retired+'。');
+  });
+  L.push('· 定义：声明者不退水＝站前置位起跳者；声明者退水＝站后置位起跳者。只对 AI 确认本人明确在打前刚后放的玩家使用；没说的人不能套用。');
+  if(claims.length===2){
+    L.push('· 当前公开'+claimName+'起跳顺序：前置位 '+wwTag(claims[0].p)+'（'+claims[0].ref+'）→ 后置位 '+wwTag(claims[1].p)+'（'+claims[1].ref+'）。');
+    var identityLines=[];
+    claims.forEach(function(c){
+      (c.checks||[]).forEach(function(x){
+        if(!wwSpecificRoleResult(x.result))return;
+        mentions.forEach(function(m){
+          if(Number(x.seq)===Number(m.p.seq))identityLines.push('  ↳ '+wwTag(c.p)+'在 '+x.ref+' 把 '+wwTag(m.p)+' 报为【'+x.result+'】');
+        });
+      });
+    });
+    if(identityLines.length)L.push('· 与本操作相关的精确身份结果：\n'+identityLines.filter(function(x,i,a){return a.indexOf(x)===i}).join('\n'));
+    if(wwBoard(w.count,w).medium){
+      L.push('· 【通灵师板优先级：身份发爆 > 前刚后放】先核对公开原话和声明者自己的真实底牌。若某个起跳者报错了声明者身份，声明者不退水首先是在否认错误身份，不能机械读成“不退水就是站前置位”；如果另一名起跳者存在，再比较她是否相对支持另一边。'+
+        '如果两名起跳者都报了声明者身份，先比较谁发对、谁发错，再由正确结果决定实际支持方向；前刚后放只能在方向一致时作为辅助解释。没有精确身份结果涉及声明者时，才按退水/不退水默认解释。');
+    }
+  }else if(claims.length>2){
+    L.push('· 当前公开'+claimName+'起跳者有 '+claims.length+' 名：'+claims.map(function(c){return wwTag(c.p)}).join('、')+'。三个及以上不自动套用前刚后放，避免把“前、后”错误对应到多人；只保留自报原话和退水事实。');
+  }else{
+    L.push('· 当前只识别到 '+claims.length+' 名公开'+claimName+'起跳者，不足以自动套用前刚后放的两人对应关系；由 AI 结合完整原话自行判断。');
+  }
+  return L.join('\n');
+}
+function wwKnightDuelRows(w){
+  if(!w||!(w.log||[]).length)return [];
+  var out=[],cur=null;
+  (w.log||[]).forEach(function(e){
+    if(!e||e.k!=='sys')return;
+    var t=String(e.text||''),m=t.match(/(?:觉醒骑士|骑士)\s*(\d{1,2})\s*号\s*决斗\s*(\d{1,2})\s*号/);
+    if(m){
+      cur={knightSeq:Number(m[1]),targetSeq:Number(m[2]),outcome:'',subSeq:0};
+      out.push(cur);return;
+    }
+    if(!cur)return;
+    m=t.match(/目标是狼人[^0-9]{0,10}(\d{1,2})\s*号出局/);
+    if(m&&Number(m[1])===Number(cur.targetSeq)){cur.outcome='狼人';return}
+    m=t.match(/目标是好人[^0-9]{0,10}(\d{1,2})\s*号出局/);
+    if(m&&Number(m[1])===Number(cur.targetSeq)){cur.outcome='好人';return}
+    m=t.match(/挽歌幻象生效[：:]\s*(\d{1,2})\s*号\s*替代\s*(\d{1,2})\s*号/);
+    if(m&&Number(m[2])===Number(cur.targetSeq)){cur.outcome='觉醒狼美人替身';cur.subSeq=Number(m[1]);return}
+    m=t.match(/觉醒守护(?:生效)?[：:]?\s*(\d{1,2})\s*号\s*没有出局|觉醒守卫生效[：:]\s*觉醒骑士/);
+    if(m){cur.outcome='被守护';return}
+  });
+  return out;
+}
+function wwLastWordsHardStateText(p,w){
+  if(!p||!w||!w.players)return '';
+  var alive=w.players.filter(function(q){return q&&q.alive}),dead=w.players.filter(function(q){return q&&!q.alive});
+  var flips=[];
+  dead.forEach(function(q){
+    var f=wwPublicConfirmedFlip(w,q);
+    if(f)flips.push(wwTag(q)+'='+f.label);
+  });
+  var beauty=wwAwakenedSubstitutionRows(w),duels=wwKnightDuelRows(w);
+  var L=['【遗言硬状态 · 先核对】',
+    '· 你已经出局；当前仍活着：'+(alive.map(wwTag).join('、')||'无人')+'。',
+    '· 当前已出局：'+(dead.map(wwTag).join('、')||'无人')+'。'];
+  if(flips.length)L.push('· 已公开翻牌：'+flips.join('、')+'。');
+  beauty.forEach(function(x){
+    L.push('· '+wwTag(x.sub)+'替代'+wwTag(x.source)+'出局；公开技能来源是 '+wwTag(x.source)+'（觉醒狼美人）。');
+    if(x.sub.uid===p.uid&&!wwIsWolf(p))L.push('· 你就是这次替身，并且知道自己不是狼；因此 '+wwTag(x.source)+' 对你来说是已确认的狼方觉醒狼美人，不能再写成“她不一定有狼面”。');
+  });
+  if(duels.length){
+    L.push('· 实际骑士决斗共 '+duels.length+' 次：'+duels.map(function(x){
+      var t=wwPlayerByUidTarget(w,x.targetSeq);
+      return wwTag(t||{seq:x.targetSeq})+(x.outcome?('（'+x.outcome+(x.subSeq?('，'+x.subSeq+'号替代'):'')+'）'):'');
+    }).join('、')+'。');
+  }
+  L.push('· 仍活着的玩家没有遗言，不能把她的公开分析写成“遗言”。');
+  return L.join('\n');
+}
 function wwLatestDeathSpeechText(w){
   if(!w||!w.log||!w.log.length)return '';
   var current=Number(w.day)||1,scanDay=1,deaths=[],words=[],me=null;
@@ -36259,6 +36392,10 @@ function wwCurrentTurnText(w,p){
   if(campCompare)L.push(campCompare);
   var exactHitReply=wwExactHitPoliceReplyText(w);
   if(exactHitReply)L.push(exactHitReply);
+  var awakenedBeautyPublic=wwAwakenedBeautySubstitutionText(w);
+  if(awakenedBeautyPublic)L.push(awakenedBeautyPublic);
+  var frontHoldBackRelease=wwFrontHoldBackReleaseText(w);
+  if(frontHoldBackRelease)L.push(frontHoldBackRelease);
   var guardShieldDeception=wwPublicGuardShieldDeceptionText(w);
   if(guardShieldDeception)L.push(guardShieldDeception);
   var mechanicHunterTopic=wwMechanicHunterTopicText(w);
@@ -40897,6 +41034,7 @@ function wwDayPlayStyleNeutralityText(p,w,forVote){
     '一句可核验的硬矛盾可以立即支持站边和归票，不必等到所有人都同意。所谓“过度推理”不是狼点；只有把可能性说成事实、引用错原话、混淆时间点、无视已回应内容，才是具体错误。'+
     '\n【玩家打法中性·'+when+'核对】评价任何玩家时，先把可核验事实和表达风格分开。激进、直接点多个狼坑、主动指挥验人/毒人/归票、使用听感或预判、说话短或跳跃、提出少数世界线、拒绝回答明显不合理的追问，这些都只是打法风格，不能单独当成狼点。'+
     '第一天或信息不足时使用位置学、相邻座位范围、警上警下分布做初步猜测，是真人局常见打法；若本人明确说“纯位置学、信息不足、只是暂猜”，只能当待更新假设，不能要求她像已经掌握硬证据一样解释，也不能事后用“当时没讲圆”直接定狼。抿牌、抿相、观察表情、凭感觉判断、不想重复已经说烂的发言而提出新狼坑、暂时说“票X或票Y”，也都是正常打法；你可以不采用一次，但不能多人轮流要求她证明感觉，也不能只因为这些表达就认定她找狼不认真。'+
+    '普通好人上警时，用“站前置位就退水，站后置位就不退水”公开自己的警徽归属和去留条件，是正常竞选策略，不是骑墙或看谁给好处。'+
     '“搅水”不能拿来泛指听感、表情判断、直觉或两个候选票。只有存在具体行为冲突时才可以讨论，例如实际票向与明确锁票承诺不符且没有新事实、故意同时替两边打票、把没有发生的票型说成已经发生，或前后给出互相冲突的事实。没有这类可核验冲突时，只能说“我还是不太信”或“我不认同这个判断”，不能说她在搅水。'+
     '好人保人不需要先验。听感、逻辑拆解、排除法、票型、团队结构和发言一致性都可以成为保人依据；“没有验她就保她”本身不是狼点。要讨论共边，必须指出她保的具体逻辑哪里错、被保者有什么硬矛盾，或这次保人实际为狼队带来了什么收益。'+
     '“结论”和“支持结论的理由”要分开。好人可以认为某人是狼，同时指出另一个好人攻击她的理由不成立；这不是自相矛盾，也不是帮对面拆火。只有她因此放弃自己的狼坑、改站被自己确认为狼的人，才算真正的前后冲突。'+
@@ -45230,6 +45368,8 @@ async function wwLastWords(p,resay){
   var task='你出局了。请说一段遗言：可以报自己的身份，也可以说出你知道的线索、你最怀疑谁。'+
     '时间够，把该交代的都说清楚，别只留一句话。提到别人时带上编号。只输出你要说的话。';
   task+=wwNaturalSpeechHint();
+  task+='\n'+wwLastWordsHardStateText(p,w);
+  task+='\n【遗言复读限制】不要逐人复述前面已经说过、没有新增事实的观点；相同内容一句带过，把篇幅留给新的翻牌、技能结算、死者原话或你自己的更新判断。没有新内容可以短说。';
   var resayPrompt=wwResayCorrectionText(resay,'留遗言');
   if(resayPrompt)task=resayPrompt+'\n\n'+task;
   var holdClaimRole='';
