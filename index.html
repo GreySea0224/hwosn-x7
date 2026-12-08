@@ -41616,6 +41616,8 @@ function wwSpeakTask(p,base){
   if(p&&(p.role==='seer'||p.role==='medium'||wwWolfJobOf(p)==='jump')){
     plain+='\n【公开验人位视角】你正在公开维持自己的预言家/通灵师身份。其他同职业起跳者在你的视角里不是真验人位，但不一定是狼，也可能是好人假跳或操作。不要把自己和对方并列成两个“都可能真”的候选，也不要说“再看谁更像真的”；同时不要预判“后面谁起跳谁就是悍跳狼”，也不要用“谁的线站不住我就压票”这类条件式竞争话。公开发言不用解释这套视角，直接报自己的验人、时间线和票向；只有你已经公开报出的查杀目标，才按狼处理。如果你当前有资格安排警徽流，再同时报警徽流；没有资格时只说明下一晚验谁和结果出来后的归票方向。';
   }
+  var ownKnownWolf=wwOwnKnownWolfVoteRuleText(p,V.ww);
+  if(ownKnownWolf)plain+='\n'+ownKnownWolf;
   var seerCounter=wwTrueSeerCounterclaimText(p,V.ww);
   if(seerCounter)plain+=seerCounter;
   var preReportWait=wwPreReportIdentityWaitText(V.ww,p);
@@ -41746,6 +41748,22 @@ function wwLatestPrivateMediumCheck(p,seq){
   var list=(p&&p.check||[]).filter(function(c){return c&&c.kind==='medium'&&(!seq||Number(c.uid?wwPlayerByUid(c.uid)&&wwPlayerByUid(c.uid).seq:0)===Number(seq))});
   return list.length?list[list.length-1]:null;
 }
+function wwOwnKnownWolfVoteRuleText(p,w){
+  if(!p||!w||!p.alive||(p.role!=='seer'&&p.role!=='medium'))return '';
+  var check=null,target=null;
+  if(p.role==='seer'){
+    check=wwLatestPrivateSeerCheck(p);
+    if(check&&check.isWolf)target=wwPlayerByUid(check.uid);
+  }else{
+    check=(p.check||[]).filter(function(c){
+      return c&&c.kind==='medium'&&Number(c.day)===Number(w.day);
+    }).slice(-1)[0];
+    if(check&&wwIsWolf({role:check.role}))target=wwPlayerByUid(check.uid);
+  }
+  if(!target||!target.alive||target.uid===p.uid)return '';
+  return '【自己验到狼先号票】你昨夜从自己的验人结果已经确认 '+wwTag(target)+' 是狼。公开发言先报这条结果并明确号票 '+wwTag(target)+
+    '，本轮最终票也先投 '+wwTag(target)+'。对跳者可以继续盘，但不能因此把已知查杀位放到后面。';
+}
 function wwMediumReportedResultValid(c,result){
   if(!c||!result)return false;
   var target=wwPlayerByUid(c.uid),actual=target?target.role:c.role;
@@ -41809,14 +41827,16 @@ function wwPreReportIdentityWaitText(w,p){
       var plannedSeq=flow.length?Number(flow[Math.max(0,planStep)]||0):Number(wwBadgePlanTargetFromText(row.text)||0);
       if(!plannedSeq)continue;
       if(plannedSeq!==Number(p.seq))break;
+      var planTiming='这条计划是她在第 '+row.day+' 天说的“下一晚”，对应第 '+row.day+' 夜；现在是第 '+w.day+' 天，那一夜已经结束。'+
+        '不要把“昨天说下一晚验我”说成“今晚才验/明天再验”。她可能临时改验，但时间点本身已经过去，应等她今天正式报结果，再按金水或查杀决定表水和票向。';
       if(wwIsWolf(p)){
         return '\n【你会先说，验人者后置可能报查杀】'+wwTag(seer)+'在 '+row.ref+' 公开计划下一验目标是 '+wwTag(p)+
-          '。警长固定最后发言，她正式报出结果后可能直接进入投票，你不一定有第二次正式表水机会。'+
+          '。'+planTiming+'警长固定最后发言，她正式报出结果后可能直接进入投票，你不一定有第二次正式表水机会。'+
           '别干等结果：本轮就要完成防守预案——否认预期查杀，拆她的夜数、验人线或警徽计划，给出替代狼坑和票口；如果伪造强神身份能明显提高生存率，可以主动设计一套能圆的时间线和行动理由。'+
           '公开不能承认自己的真实狼人身份。';
       }
       return '\n【你会先说，验人者后置可能报查杀】'+wwTag(seer)+'在 '+row.ref+' 公开计划下一验目标是 '+wwTag(p)+
-        '。她固定最后发言，正式结果出来后你不一定有再次表水的机会。若你判断这是查杀位，本轮应主动讲清自己的逻辑、狼坑、票向和可验证信息；必要时再决定是否公开身份。'+
+        '。'+planTiming+'她固定最后发言，正式结果出来后你不一定有再次表水的机会。若你判断这是查杀位，本轮应主动讲清自己的逻辑、狼坑、票向和可验证信息；必要时再决定是否公开身份。'+
         '若你仍有把握在她报完后回应，也可以先聊逻辑、暂不预曝精确身份，但不要整段只说“等她报”。';
     }
   }
@@ -43113,6 +43133,7 @@ function wwSysFor(p,task){
     '不能只因Y曾质疑过她或没等到公开报验就投Y；但如果Y的查验数量、夜数、公开交接分支或后续技能结果出现正面硬矛盾，就必须降级复核。'+
     (wwBoard(w.count,w).mechanicwolf?' 机械狼板里，即使你认定x号是真通灵师，x号出局后警徽流传达“y号是金水”，也要继续思考y号是机械狼的可能性，不能写成已经验证；这只是警徽流信息。':''));
   L.push('【时间线】第1天：首夜验人（此前无人发言）→'+(wwSheriffOn()?'上警→':'')+'公布昨夜死讯→普通发言投票；死讯后仍是同一天。之后每个白天：公布昨夜结果→发言投票。每个夜晚只结算一次验人。'+
+    '公开计划里的“今晚/下一晚/明天”按说出那句话的当天换算：D1说下一晚验X，指D1夜，到D2已经是昨夜验过；D2才能说今夜或下一晚验谁。'+
     '有人声称“昨晚被恐”时，先按当前白天定位到她说的具体第几夜；不同夜晚的恐惧不能拼成同一夜矛盾，自己曾经被恐也不等于昨晚被恐。'+
     (wwSheriffOn()?'':'本局没有警长，只按验人、死讯、身份和票型判断。'));
   L.push('【所有神职声明的行动时间线】真假神职都必须遵守真实时序：第 1 夜早于第 1 天的上警、竞选发言、普通发言和死讯。首夜空守是常见稳妥选择但不是硬规则；真守卫或假跳守卫都可以用开局前就有的头像、名字、座位、眼缘等信息解释盲守，不能用“某人刚上警、已经报验、已经成了唯一通灵”等白天信息补第一夜守人。'+
@@ -43230,20 +43251,32 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   function readDyn(key){
     try{return String((WW_DYNMAP&&WW_DYNMAP[key])||'')}catch(e){return ''}
   }
+  function hasPublicHistory(text){
+    return !!text&&String(text).indexOf('【到现在为止发生的事（所有人都知道）】')>=0;
+  }
   var dyn=readDyn(sys);
   var base=String(opt.dynBase||'');
-  if(!dyn&&base)dyn=readDyn(base);
+  if(!hasPublicHistory(dyn)&&base)dyn=readDyn(base);
+  if(!hasPublicHistory(dyn)&&opt.player&&opt.contextTask){
+    /* 局面缓存偶尔会丢。投票这类任务不能只带着“请投票”去问模型，
+       先按同一名玩家和同一份任务直接重建一次。 */
+    try{
+      var rebuiltSys=wwSysFor(opt.player,String(opt.contextTask));
+      dyn=readDyn(sys)||readDyn(rebuiltSys)||'';
+    }catch(e){}
+  }
   var meta=null;
   try{meta=(WW_DYNMETA&&(WW_DYNMETA[sys]||(base&&WW_DYNMETA[base])))||null}catch(e){}
-  if(!dyn&&meta&&meta.p&&typeof meta.task==='string'){
+  if(!hasPublicHistory(dyn)&&meta&&meta.p&&typeof meta.task==='string'){
     /* 动态局面靠提示词文字作索引，偶尔会查不到。先按同一份任务重建一次，
        不允许直接把空局面当成“游戏刚开始”交给模型自由补剧情。 */
     try{
-      wwSysFor(meta.p,meta.task);
-      dyn=readDyn(sys)||(base?readDyn(base):'');
+      var rebuiltByMeta=wwSysFor(meta.p,meta.task);
+      dyn=readDyn(sys)||readDyn(rebuiltByMeta)||(base?readDyn(base):'');
     }catch(e){}
   }
-  WW_LAST_CTX_MISSING=!!(opt.speech&&!dyn);
+  var contextReady=hasPublicHistory(dyn);
+  WW_LAST_CTX_MISSING=!!((opt.speech||opt.requireContext)&&!contextReady);
   if(WW_LAST_CTX_MISSING)return '';
   var usr2=dyn?('【当前局面（每轮更新）】下面是主持人给你的最新情况，不是谁说的话：\n'+dyn+'\n\n'+usr):usr;
   var systemContent=(sys&&wwHushOn())?(sys+'\n\n'+WW_HUSH):sys;
@@ -45150,7 +45183,7 @@ function wwVoteHasHardContradiction(w,logic){
   var s=String(logic||'');
   return /(?:主持人[^。！？!?；;\n]{0,20}(?:翻牌|公告|确认)[^。！？!?；;\n]{0,14}(?:是狼|狼人|为狼|假预|作弊)|自爆|决斗[^。！？!?；;\n]{0,12}狼人|规则[^。！？!?；;\n]{0,12}(?:冲突|违反|不允许)|夜数[^。！？!?；;\n]{0,12}(?:错误|对不上|冲突)|漏报查验|假验[^。！？!?；;\n]{0,16}(?:证据|确认|明确|铁证)|查验[^。！？!?；;\n]{0,14}(?:冲突|对不上|矛盾)|身份[^。！？!?；;\n]{0,14}(?:冲突|矛盾)|票型承诺[^。！？!?；;\n]{0,14}(?:冲突|反水|不符)|明确承诺[^。！？!?；;\n]{0,14}(?:冲突|反水|不符))/.test(s);
 }
-async function wwVoteAI(p,pool){
+async function wwVoteAI(p,pool,retryOpt){
   var w=V.ww;
   p.lastVoteLogic='';p.lastVoteWorldline='';p.lastVoteThink='';
   var job=wwWolfJobOf(p);
@@ -45207,6 +45240,8 @@ async function wwVoteAI(p,pool){
     '“狼不会这么送/查杀太顺”不是硬证据，不能单独排除另一条世界线。'+
     '技能结果通常只有操作者自己能说清，未翻牌时不要把“全是自述”直接当狼点；要对照她先前公开的舞池、毒口、守人或查验与后续死亡结果是否持续一致，是否有对跳。符合只能提高可信度，冲突才需要追问。'+
     (wwBoard(w.count,w).nightmare?'梦魇守卫板里，报被恐导致当夜没有结果是中性事实，不能只凭“没给结果”投她。':'');
+  var ownKnownWolf=wwOwnKnownWolfVoteRuleText(p,w);
+  if(ownKnownWolf)goodHint+='\n'+ownKnownWolf;
   goodHint+='\n【投票前双边重想】只要求你在心里认真比较，不需要长篇解释：'+
     '①先假设你准备投的人确实是狼：她这轮的发言、站边和票向怎样成立，可能和谁共边？信息不足时直接承认排不出具体队友，不要硬凑完整狼队。'+
     '②再假设她是好人：那是谁更像狼，另一条验人线或另一个主票目标要怎样解释这些公开事实？'+
@@ -45257,7 +45292,7 @@ async function wwVoteAI(p,pool){
     :'';
   var styleHint=wwDayPlayStyleNeutralityText(p,w,true);
   var voteFactHint=wwVoteFactText(w);
-  var sys=wwSysFor(p,'现在投票。请从这些活着的玩家中选一个你最怀疑的人（不能投自己）：'+pool.map(wwName).join('、')+
+  var voteTask='现在投票。请从这些活着的玩家中选一个你最怀疑的人（不能投自己）：'+pool.map(wwName).join('、')+
     (voteTurn?'\n'+voteTurn:'')+((wwIsWolf(p)&&claimAudit)?'\n'+claimAudit:'')+
     (wwIsWolf(p)?((jobHint?'\n'+jobHint:'')+(bindHint?'\n'+bindHint:'')+wolfSingleHint+ownHint):(goodHint+ownHint))+
     (disputeRecord?'\n'+disputeRecord:'')+
@@ -45266,8 +45301,17 @@ async function wwVoteAI(p,pool){
     '\n【输出格式】只写三行：\n投票：编号或名字（例如「3号」）。\n世界线：一句话比较“投她是狼”和“她是好人、别人更像狼”哪边更合理。\n判断：'+
     (gread
       ? ('必须说明你是否采信上面的石像鬼推理链；如果投'+wwTag(gread.candidate)+'，要给出足以推翻“给已知狼金水”的硬反证。')
-      : '用一句话说明主要证据，不要只写“感觉”。'));
-  var txt=await wwCall(sys,'请投票。',100,.8);
+      : '用一句话说明主要证据，不要只写“感觉”。');
+  var sys=wwSysFor(p,voteTask);
+  var voteUsr='请投票。';
+  if(retryOpt&&retryOpt.selfRetry){
+    var retryOwn=wwLastOwnSpeech(p),retryIntents=wwOwnVoteIntentTargets(retryOwn);
+    voteUsr+='\n【只重试你这一票】上一次投票请求没有完整读取到场上局面。这次只让你单独重试，其他玩家不会重新投票。'+
+      (retryOwn?('\n你刚才公开发言的原话是：「'+wwClipSpeech(retryOwn,700,260)+'」。'):'\n你没有可读取的上一段公开发言。')+
+      (retryIntents.length?('\n你刚才公开提到的票向是：'+retryIntents.map(function(n){return n+'号'}).join('、')+'。'):'')+
+      '\n先以你自己的原话和公开票向为投票起点；如果原话明确留了条件，再按已经发生的回应决定是否改票。';
+  }
+  var txt=await wwCall(sys,voteUsr,100,.8,{requireContext:true,player:p,contextTask:voteTask,kind:'投票'});
   p.lastVoteThink=String((WW_LAST&&WW_LAST.reason)||'').slice(0,3000);
   var vote=wwReadVoteReply(txt,pool);
   if(vote.logic)p.lastVoteLogic=vote.logic;
@@ -45288,16 +45332,23 @@ function wwVoteFallbackTarget(p,pool,explicitBanUid){
   return safe[Math.floor(Math.random()*safe.length)]||pool[Math.floor(Math.random()*pool.length)]||null;
 }
 async function wwVoteAISafe(p,pool){
-  var lastErr='';
+  var lastErr='',missingContext=false;
   for(var attempt=0;attempt<2;attempt++){
     try{
-      var t=await wwVoteAI(p,pool);
+      var t=await wwVoteAI(p,pool,{selfRetry:attempt>0});
       if(t&&pool.indexOf(t)>=0)return t;
+      if(WW_LAST_CTX_MISSING){
+        missingContext=true;
+        if(attempt===0&&V.ww&&V.ww.log){
+          V.ww.log.push({k:'sys',text:'「'+wwTag(p)+'」没有读取到完整投票局面，只让这名 AI 单独重试一次。'});
+        }
+      }
     }catch(e){lastErr=String((e&&e.message)||e||'')}
   }
   var fb=wwVoteFallbackTarget(p,pool);
   if(V.ww&&V.ww.log){
-    V.ww.log.push({k:'sys',text:'「'+wwTag(p)+'」自动投票失败'+(fb?'，已按公开票向或保底目标补票':'')+(lastErr?('（'+lastErr.slice(0,40)+'）'):'')+'。'});
+    V.ww.log.push({k:'sys',text:'「'+wwTag(p)+'」'+(missingContext?'仍未读取到完整投票局面':'自动投票失败')+
+      (fb?'，已按她刚才公开的票向或安全票继续本轮':'')+(lastErr?('（'+lastErr.slice(0,40)+'）'):'')+'。'});
   }
   return fb;
 }
@@ -49790,10 +49841,27 @@ async function wwPoliceVote(p,pool){
     var who=wwMatch(first,pool)||wwMatch(String(out||''),pool);
     return {who:who,reason:lines.slice(1).join(' ')};
   }
-  var txt=await wwCall(sys,'请投票。',100,.8);
+  var policeUsr='请投票。',txt='',got={who:null,reason:''};
+  for(var attempt=0;attempt<2;attempt++){
+    if(attempt>0){
+      var own=wwLastOwnSpeech(p),intents=wwOwnVoteIntentTargets(own);
+      policeUsr+='\n【只重试你这一票】上一次警长票请求没有完整读取到场上局面。这次只让你单独重试。'+
+        (own?('\n你刚才公开发言的原话是：「'+wwClipSpeech(own,700,260)+'」。'):'')+
+        (intents.length?('\n你刚才公开提到的票向是：'+intents.map(function(n){return n+'号'}).join('、')+'。'):'')+
+        '\n先以你自己的原话和公开票向为起点。';
+    }
+    txt=await wwCall(sys,policeUsr,100,.8,{requireContext:true,player:p,contextTask:task,kind:'投票'});
+    got=parse(txt);
+    if(got.who)break;
+    if(attempt===0&&WW_LAST_CTX_MISSING&&V.ww&&V.ww.log){
+      V.ww.log.push({k:'sys',text:'「'+wwTag(p)+'」没有读取到完整警长票局面，只让这名 AI 单独重试一次。'});
+    }
+  }
   p._lastPoliceVoteThink=String((WW_LAST&&WW_LAST.reason)||'').slice(0,3000);
-  var got=parse(txt);
-  var chosen=got.who||pool[Math.floor(Math.random()*pool.length)];
+  var chosen=got.who||wwVoteFallbackTarget(p,pool);
+  if(!got.who&&V.ww&&V.ww.log){
+    V.ww.log.push({k:'sys',text:'「'+wwTag(p)+'」警长票没有生成有效结果，已按她刚才公开的票向或安全票继续。'});
+  }
   p._lastPoliceVoteReason=String(got.reason||(got.who?'':'模型没有给出有效比较，按保底选择')).slice(0,600);
   p._lastPoliceVoteTarget=chosen?chosen.uid:'';
   return chosen;
