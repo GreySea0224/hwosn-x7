@@ -16718,6 +16718,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-08 · 神职单边判定】
+狼人杀里，不能只因为“本轮只有一个人跳某个神职、没人对跳”就当成单边真神。程序会核对她在本轮是第几个发言、前面已经有多少人说过、后面还剩多少人有对跳机会；末置位起跳或后置只剩一两人时，只能叫“暂未对跳/对跳窗口不足”，不能当强身份证据。普通狼可以赌后置没有真神，后置少数人也可能是队友；真神在前置位说完时也可能暂时无法回应。骑士类仍按“无人死亡的D1狼通常不会悍跳骑士”保留较高基础可信度，但仍需决斗或实际行为确认。这个判定不会把验人位的真实查验和查杀规则自动推翻。
+
 【最近更新 · 2026-12-08 · 死讯分析去重】
 狼人杀一个轮次出现死讯或平安夜后，第一个 AI 可以完整分析一次女巫开药、守卫守中、空刀、自刀等主要来源。后面的 AI 如果结论相同且没有新内容，直接略过死讯话题，不要专门说“我不重复/我不复读/前面说过了”；如果确实要承接，可以自然说“X号这点说得对”，再补自己的新内容。多人同结论不会算成多份证据。
 
@@ -17220,7 +17223,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=216;  /* 216：省略式死讯去重 */
+const GUIDE_VER=217;  /* 217：神职单边判定按起跳顺位 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -35518,7 +35521,10 @@ function wwDeadGodClaimWorldlineText(w){
     var rows=data[role]?Object.keys(data[role]).map(function(k){return data[role][k]}).filter(function(x){return x&&x.p&&x.p.alive}):[];
     if(rows.length!==1)return;
     var p=rows[0].p;
-    out.push('· '+wwTag(p)+'单边自称'+wwIdentityRoleName(role)+'，目前无人对跳；但 '+deadUnknown.map(wwTag).join('、')+
+    var pos=wwRoleClaimOpportunityData(w,role,p);
+    out.push('· '+wwTag(p)+(pos?'在第 '+pos.position+'/'+Math.max(1,pos.total)+' 位':'')+'自称'+wwIdentityRoleName(role)+
+      (pos&&pos.window!=='open'?('，后置只有 '+pos.later+' 名可能对跳者，属于对跳窗口不足；'):'，目前公开未出现对跳；')+
+      '但 '+deadUnknown.map(wwTag).join('、')+
       ' 尚未翻牌，其中可能已有真'+wwIdentityRoleName(role)+'。');
   });
   if(!out.length)return '';
@@ -38718,12 +38724,61 @@ function wwPublicRoleCollisionText(w){
   if(!out.length)return '';
   return '【公开神职碰撞（程序按发言和公告整理，不是身份结论）】\n'+out.slice(-5).join('\n')+
     '\n· 判断“单边X神”之前，先排除有公开依据的死者同神候选：死者生前自称过X、有明确X技能表现，或被人公开报过表面X。'+
-    '只要存在这种候选，就写成“活人中单边X神”或“目前只有生者自称X”，不能写成已经确认只有一个X。';
+    '只要存在这种候选，就写成“活人中单边X神”或“目前只有生者自称X”，不能写成已经确认只有一个X。'+
+    '同时还要核对活人起跳时的发言顺位；末置位或后置只剩一两人时，没有对跳几乎不能说明身份。';
 }
 function wwAllLivingSpoke(w){
   if(!w||!(w.players||[]).length)return false;
   var alive=w.players.filter(function(p){return p&&p.alive});
   return alive.length>0&&alive.every(function(p){return !!(w.spoke&&w.spoke[p.uid])});
+}
+function wwRoleClaimOpportunityData(w,role,p){
+  if(!w||!role||!p)return null;
+  var rows=wwPublicEventRows(w),claimRow=null;
+  rows.forEach(function(r){
+    if(claimRow||!r||r.uid!==p.uid)return;
+    var roles=wwClaimIdentityRoles(String(r.e&&r.e.text||r.text||''),p.seq);
+    if(roles.indexOf(role)>=0)claimRow=r;
+  });
+  if(!claimRow)return null;
+  var campaign=/^【竞选发言】/.test(String(claimRow.e&&claimRow.e.text||''));
+  var dayRows=rows.filter(function(r){return r&&Number(r.day)===Number(claimRow.day)});
+  var baseRows=campaign?dayRows.filter(function(r){return /^【竞选发言】/.test(String(r.e&&r.e.text||''))}):dayRows;
+  var order=[],seen={};
+  if(!campaign&&Number(claimRow.day)===Number(w.day)&&w.phase==='day'&&w.speechMode){
+    (wwSpeechOrderList().list||[]).forEach(function(q){
+      if(q&&!seen[q.uid]){seen[q.uid]=1;order.push(q)}
+    });
+  }else{
+    baseRows.forEach(function(r){
+      if(r&&r.p&&!seen[r.uid]){seen[r.uid]=1;order.push(r.p)}
+    });
+  }
+  var idx=-1;
+  order.forEach(function(q,i){if(q&&q.uid===p.uid)idx=i});
+  if(idx<0){
+    idx=0;
+    baseRows.forEach(function(r){
+      if(r&&Number(r.idx)<Number(claimRow.idx)&&r.uid!==p.uid)idx++;
+    });
+    if(!order.some(function(q){return q&&q.uid===p.uid}))order.splice(Math.min(idx,order.length),0,p);
+  }
+  var earlier=Math.max(0,idx),later=Math.max(0,order.length-idx-1);
+  return {
+    p:p,role:role,claimRow:claimRow,campaign:campaign,ref:claimRow.ref,
+    order:order,position:idx+1,total:order.length,earlier:earlier,later:later,
+    window:later===0?'none':(later<=2?'narrow':'open'),
+    latePhase:earlier>=Math.ceil(order.length/2)
+  };
+}
+function wwRoleClaimPositionText(d,roleName){
+  if(!d)return '';
+  var base=wwTag(d.p)+'是在第 '+d.position+'/'+Math.max(1,d.total)+' 位公开自称'+roleName+
+    '；她发言前已有 '+d.earlier+' 人说过，发言后还有 '+d.later+' 人具备对跳机会。';
+  if(d.window==='none')return base+'她后面已经没人，无人对跳不能提供身份证据，只能叫“末置位自称'+roleName+'”，不能叫单边'+roleName+'。';
+  if(d.window==='narrow')return base+'后置对跳窗口不足，不能排除她赌后置没有真'+roleName+
+    '，也不能排除后置少数人是队友；最多叫“暂未对跳”，不能当强身份证据。';
+  return base+'后置多人听过后没有对跳，这是正面线索，但仍不是确认；真神也可能在前置位选择藏身份，必须结合实际技能结果判断。';
 }
 /* “单边神职”必须是：公开只有一份同职业声明、声明者仍活跃、本轮所有存活玩家都已完成发言。
    发言过程中或已经出现多人同职业声明时，只能叫“当前暂未出现对跳”或“多人声明”，不能提前封成单边。 */
@@ -38752,15 +38807,24 @@ function wwPublicRoleClaimAuditText(w){
     }).join('、')+'；不再算当前对跳。');
     if(!rows.length)return;
     var who=rows.map(function(x){return wwTag(x.p)+(x.p.alive?'':'（已出局）')}).join('、');
-    var status;
+    var status,claimPos=rows.length===1?wwRoleClaimOpportunityData(w,role,rows[0].p):null;
     if(rows.length>1)status='多人公开声明，不能叫“单边'+wwIdentityRoleName(role)+'”';
     else if(!roundDone)status='目前只有 '+who+' 公开声明，但本轮还有存活玩家未发言，不能提前认定单边';
-    else status='本轮发言已结束，只有 '+who+' 维持公开声明，默认按真'+wwIdentityRoleName(role)+'处理；没有硬时间线或技能结果矛盾，不再保留“真神一直躲在别处”的备选世界线';
+    else if(role==='knight'||role==='awakenedknight')status='本轮只有 '+who+' 维持公开声明。骑士类神职在无人死亡的D1通常不是狼方优先悍跳目标，可信度相对较高；但仍要用决斗或实际行为确认，不能只凭无人对跳封成已翻牌';
+    else if(claimPos&&claimPos.window!=='open')status='本轮只有 '+who+' 维持公开声明，但'+wwRoleClaimPositionText(claimPos,wwIdentityRoleName(role)).replace(/。$/,'');
+    else if(role==='seer'||role==='medium')status='本轮发言已结束，只有 '+who+' 维持公开验人声明。'+
+      (claimPos?'起跳时后置对跳窗口较完整，':'未能还原起跳顺位，')+
+      '但仍不能只凭无人对跳确认；她的验人结果、时间和查杀出票规则另行判断';
+    else status='本轮发言已结束，公开只有 '+who+' 一份声明。'+
+      (claimPos?'起跳时后置对跳窗口较完整。这对她是有利线索，':'未能还原起跳顺位，不能把无人对跳当强证据；')+
+      '但不能直接默认按真'+wwIdentityRoleName(role)+'处理，还要结合实际技能结果和发言、票型判断';
     items.push('· '+wwIdentityRoleName(role)+'：'+who+'；'+status+'。');
   });
   if(!items.length)return '';
   return '【公开神职声明与本轮发言进度】\n'+items.join('\n')+
-    '\n· 狼人可以在真神尚未发言时抢先跳同一身份，因此发言没走完时“谁先跳”不能决定真假；但等本轮发言完整结束、其他竞争声明都退水且无人继续对跳后，单边验人位默认按真处理。除非出现夜数、规则、查验结果或明确假验的正面硬矛盾，不要另开“真通灵师一直躲着没跳”的超级小概率世界线。';
+    '\n· “单边”首先只是流程描述：一轮里公开只有一份声明，不等于身份已经确认。必须同时看起跳顺位、前置已发言人数和后置剩余人数；末置位或后置只剩少数人时，无人对跳几乎没有证据。'+
+    '“暂未对跳”只表示当下没人公开抢身份，不能排除真神已经在前置位说完而暂时无法回应、狼赌后置无神，或后置少数人就是队友。'+
+    '验人位的查验和查杀出票仍按单独规则判断，不能被这张卡机械洗成真验或假验。';
 }
 function wwSpeechOpportunityText(w,p,atVote){
   if(!w||!(w.players||[]).length)return '';
@@ -38797,6 +38861,8 @@ function wwSoleClaimKillData(w){
   });
   if(!hit)return null;
   hit.roundComplete=wwAllLivingSpoke(w);
+  hit.claimPosition=wwRoleClaimOpportunityData(w,roleKey,c.p);
+  hit.claimWindow=hit.claimPosition?hit.claimPosition.window:'';
   return hit;
 }
 function wwSoleActiveClaimData(w){
@@ -38808,7 +38874,9 @@ function wwSoleActiveClaimData(w){
   if(claims.some(function(c){return c&&c.p&&!c.p.alive}))return null;
   claims=claims.filter(function(c){return c&&c.p&&c.p.alive});
   if(claims.length!==1)return null;
-  return {claim:claims[0],roundComplete:wwAllLivingSpoke(w),roleKey:roleKey};
+  var claimPosition=wwRoleClaimOpportunityData(w,roleKey,claims[0].p);
+  return {claim:claims[0],roundComplete:wwAllLivingSpoke(w),roleKey:roleKey,
+    claimPosition:claimPosition,claimWindow:claimPosition?claimPosition.window:''};
 }
 function wwSoleActiveClaimCardText(w){
   if(!w||!w.players||!w.players.length)return '';
@@ -38823,11 +38891,12 @@ function wwSoleActiveClaimCardText(w){
     return c&&c.p&&c.p.alive&&!c.retractedDay&&!wwPublicClaimClosedByFlip(w,c.p,roleKey);
   });
   if(claims.length!==1)return '';
-  var c=claims[0];
+  var c=claims[0],pos=wwRoleClaimOpportunityData(w,roleKey,c.p);
   return '【唯一活跃验人位】当前存活、未退水且没有被公开翻掉的'+roleName+'线只有 '+wwTag(c.p)+
-    '。如果没有新的同职业声明、明确假验、夜数错误、规则冲突或其他可核验硬矛盾，不能只说“她可能不是真'+roleName+
-    '”；要保留另一条真验人线，必须指出另一名具体玩家、说明她为什么没有公开起跳或为什么仍可能藏在场上。'+
-    '不能仅凭“她可能是机械狼/狼人”把唯一活跃线无成本地悬置。';
+    '。'+(pos?wwRoleClaimPositionText(pos,roleName):'')+
+    (pos&&pos.window==='open'
+      ?'公开唯一不等于已经翻牌；但没有新的同职业声明、明确假验、夜数错误或其他硬矛盾时，不能只说“她可能不是真'+roleName+'”，要悬置这条线必须落到具体反证。'
+      :'因为起跳位置的后置对跳窗口不足，“只有她一条线”本身不能保护她；要同时比较实际查验、目标回应、票型和硬矛盾，也不能反过来只凭末置位起跳直接判假。');
 }
 function wwSoleActiveClaimHasHardConflict(w,d,logic){
   if(!w||!d||!d.claim)return false;
@@ -39227,7 +39296,11 @@ function wwSingleClaimedGod(p,w){
     var ids=Object.keys(data[role]||{});
     if(ids.indexOf(p.uid)>=0&&ids.length===1)hits.push(role);
   });
-  return hits.length===1;
+  if(hits.length!==1)return false;
+  var role=hits[0];
+  if(role==='knight'||role==='awakenedknight')return true;
+  var pos=wwRoleClaimOpportunityData(w,role,p);
+  return !!(pos&&pos.window==='open');
 }
 function wwMinorWordingOnly(txt){
   var s=String(txt||'');
@@ -42350,7 +42423,7 @@ function wwReasoningDisciplineText(){
       (guardBoard?'【平安夜不等于守卫守住】首夜守卫通常空守；首夜平安夜通常先考虑女巫解药，空刀/收刀和盲守都要按实际收益降低概率。解药已经用掉后，如果公开盾口与昨夜结果对应，守中应是主线；空刀只在能立刻制造关键抗推并马上赢时提高权重，不能与守中并列。没有明确的守卫技能结果时，不能写成“某人首夜被守卫守过”。即使某目标首夜被解药救过，第二夜女巫不能再救，但守卫仍可能改守她；不能把“解药已用”和“守卫不能再守”混成同一件事。':''))+
     '【夜间行动与白天公开信息的先后】第N夜下刀、验人和用药发生在前，第N天公开发言、警长票、放逐票发生在后。不能拿第N天某人才表露的站边、支持或票向，反推狼队第N夜为什么刀她。第一夜形成的银水，尤其不能用被救者第一天白天的站边解释首夜刀口。'+
     '【验人目标天亮后死亡】预言家/通灵师在夜里先完成查验，天亮才知道谁死。目标天亮后死亡不会让当夜“验空”，真验人位仍应拿到她的金水/查杀；只是这条结果可能缺少活人公开作证。只有某跳预者声称“看见天亮死讯后，把昨夜原计划改验成别人”才是把死讯倒灌进夜间行动的时间线聊爆。若目标在前一天白天已经被放逐、被猎人带走或已经出局，之后进入下一夜再改验，属于正常时序，不抓成聊爆。'+
-    '确认某人是“单边X神”之前，X必须是本板实际存在的身份；同时满足公开同职业声明只有一份、声明者仍活跃、本轮所有存活玩家已经完成发言。出现两名以上同职业声明，或有存活玩家尚未发言，就不能叫“单边X神”，只能叫“当前暂未出现对跳”。狼可以在真神还没发言时抢先跳同一身份，先跳不证明真假。但发言完整结束后，若其他竞争声明都已退水、无人继续对跳，单边通灵/预言默认按真验人位处理。除非出现明确夜数错误、规则冲突、假验或查验结果硬矛盾，不要再盘“真通灵一直躲着没出来”的超级小概率鬼故事。'+
+    '确认某人是“单边X神”之前，X必须是本板实际存在的身份；同时满足公开同职业声明只有一份、声明者仍活跃、本轮所有存活玩家已经完成发言，并核对她是第几位起跳、前置已有多少人发过言、后置还剩多少人具备对跳机会。末置位起跳，或后置只剩一两人时，无人对跳不能提供身份证据；只能叫“末置位自称X”或“后置对跳窗口不足”。前置已有很多人说完而真神当时无法预知后手抢身份，同样不能把后手无对跳当成确认。即使后置窗口完整，无人对跳也只是有利线索，不能替代实际技能结果。骑士类可按“D1无人死亡时狼悍跳收益低”给予较高基础可信度，但仍要以决斗或实际行为确认。验人位的查验和查杀出票按单独规则判断，不能只靠无人对跳封真或判假。'+
     '死者曾自称同一神职、表现过明确技能，或被人报过该表面职业时，也要保留为同职业候选；这会让活人最多只能称为“活人中单边”，不能写成全板已经确认只有一个。'+
     '说“她可能推断后在配合”时，不能改写成“她和小狼已经互认/私下商量”。机械狼与小狼开局不相认，只表示没有私密频道、开局不知道彼此身份；不代表她们不能根据公开发言、票型、刀口、身份声明和技能结果互相推断，也不能据此判定“两人不可能配合”。'+
     '普通转述允许口语化，不要求每个字完全相同；关键是不要改变主体、时间、确定程度或真值。评价争执时应检查对方的隐含前提是否成立，例如有没有凭空假定别人“早就知道真通灵师是谁”。不要拿细小措辞差别代替逻辑审查，也不要把合理质疑说成篡改。'+
@@ -42367,7 +42440,7 @@ function wwReasoningDisciplineText(){
     '【验人与夜死不冲突不是验证】公开报验结果与夜死不冲突，只说明这条世界线暂时不能被排除，不是支持验人者真实的新证据。例如“1号报2号是村民，2号当夜被刀”，不能写成“验人跟夜死对得上，所以1号更像真的”。死者不能替验人结果自证，仍要独立核对验人者的夜数、时间线、后续查验和票型。'+
     '【警徽接收者的身份含义】接徽不是默认金水。先核对时间：传徽者白天先出局时，当夜准备验的人还没有结果；只有传徽者在夜里完成当夜查验后交徽，或此前已经公开报过接徽者为好人，接徽才可提高为较强线索。白天先出局却把徽交给未验目标，主要降低传徽者的真验人面，不能反过来直接把接徽者判成狼。接徽者不等于继承了最后一夜私有查验：她不知道死者验了谁、结果是什么是正常的。接徽者没有义务解释自己为什么被选中，也不需要替传徽者解释警徽流；只能评价传徽者为什么这样交，不能把接徽或没有解释本身当狼点。'+
     '【未翻牌出局不是已知身份】死亡或放逐通常只公布“谁出局”，除非主持人、技能结果或明确翻牌给出了身份，否则 6号是狼、7号是狼、11号是狼都只能写“判断为狼/狼面高”，不能写成已知事实。用“已出局三狼”去计算剩余狼坑时，必须标明这是当前判断，不能把推测直接当人头账。'+
-    '单个报验结果仍可能是编的，验人线完整、警徽流工整不能证明每一次查验都为真；但“单边验人位是否成立”和“这一条验人结果是否可核”要分开。若本轮发言完整结束后仍只有一名活跃验人位、无人对跳，默认按真验人位处理，不因“她也可能是机械通灵”这种纯理论可能就推翻；只有正面硬矛盾才降级。'+
+    '单个报验结果仍可能是编的，验人线完整、警徽流工整不能证明每一次查验都为真；但“公开唯一验人线是否成立”和“这一条验人结果是否可核”要分开。即使本轮发言完整结束后只有一名活跃验人位，也要看她起跳时后置还有多少人对跳机会：末置位或后置只剩一两人时，不能只凭无人对跳默认按真验人位处理；后置窗口完整且仍无人对跳，才是较强正面线索，仍须结合实际查验和硬矛盾。'+
     '通灵师第一次警上不报确切身份可以理解，但对手已经报了更具体的身份后，第二次仍拒绝用确切身份回应，就是强烈不做好的行为。若目标是平民，直接报平民没有暴露活神的风险；若目标是神，真通灵报出确切身份还能当场揭穿对方。目标已经死亡后，继续以“保护神职”为由拒绝公开，收益更低，狼面更高。'+
     '平民若发现某人的查验准确报出了自己的身份，应当为好人正视野。明知对方报对仍故意不作发对的回应，会直接削弱真验人位、帮助假验人位；局内 AI 不能凭空判定她一定是平民，但必须把这种拒绝配合评价为明显不利于好人的行为，不能当成“谨慎勇敢”。'+
     '被通灵师发查验的玩家，也要单独判断自己亮身份是否有正视野收益：若说明自己是村民或确切神职能帮助好人分辨谁是真通灵，且不会给狼暴露一个仍有夜间价值的关键身份，就应当考虑亮身份；一味藏身份可能让假通灵继续获得可信度。亮身份是否合理要看她的真实处境和公开信息，不能反过来把没有亮身份机械判狼。'+
@@ -42449,6 +42522,7 @@ function wwCheckGuardConflicts(w){
 function wwCriticalWorldlineText(w){
   var conflicts=wwCheckGuardConflicts(w),data=wwPublicIdentityData(w||{}),guardCount=Object.keys(data.guard||{}).length,out=[];
   conflicts.slice(-3).forEach(function(x){
+    var guardPos=wwRoleClaimOpportunityData(w,'guard',x.target);
     var timing=x.guardBeforeCheck
       ?('她在此前已经公开自称守卫，本次查杀发生在守卫声明之后，没有“被查杀才亮身份”的问题。')
       :(!x.hadEarlierTurn
@@ -42459,7 +42533,9 @@ function wwCriticalWorldlineText(w){
       '公开自称守卫（当前公开守卫声明 '+guardCount+' 人）。'+
       (guardCount>1||!wwAllLivingSpoke(w)
         ?'当前要么有多人守卫声明，要么本轮发言尚未结束，不能把任何一方叫“单边守卫”；应比较对跳、退水和后续发言。'
-        :'本轮发言已结束且只有一名公开守卫声明，但“自报守卫”仍是未经翻牌的声明，不能仅凭自报身份就优先于单边验人位的查杀。')+
+        :(guardPos&&guardPos.window!=='open'
+          ?wwRoleClaimPositionText(guardPos,'守卫')
+          :'本轮发言已结束且公开只有一名守卫声明，后置对跳窗口较完整；但仍不能只凭无人对跳确认守卫，要结合实际守人结果和票型。'))+
       '单边验人位报“查杀/狼人/机械狼”时，默认优先处理查杀目标；只有验人位本身出现夜数、规则或假验硬冲突，才反过来处理验人位。'+timing);
   });
   return out.join('\n');
@@ -43152,7 +43228,7 @@ function wwSysFor(p,task){
     '孤立非关键票只算弱线索，必须排在完整发言逻辑、听感和可信身份判断之后，不能用它单独推翻整张票案。'+
     '夜死、被票、被保或被踩都只是线索，不能因此认铁狼铁好；夜死也可能是狼自刀，女巫毒死不等于狼。'+
     '发言长短、语气、施压、反问、预判和口癖不是身份证据。公开预判狼队可能恐谁、刀谁只是视角；猜中也不能反推她是狼或梦魇。'+
-    '只有本轮所有存活玩家都发言完、且同职业公开声明只有一份时，才可以称“单边神职”；仍在发言过程中或已有多人同职业声明，只能写“目前暂未对跳”。单边验人位报查杀时优先处理查杀目标，不把“单边神职先不投”反过来保护被查杀者。');
+    '只有本轮所有存活玩家都发言完、同职业公开声明只有一份，并且起跳者不是末置位、后置对跳窗口不是只剩一两人时，才可以讨论“单边某神”。仍在发言中、已有多人声明、末置位起跳或后置窗口不足时，只能写“目前暂未对跳”或“后置对跳机会不足”。即使窗口完整，无人对跳也不是翻牌，仍要结合实际技能结果；验人位报查杀时优先处理查杀目标，不把“单边神职先不投”反过来保护被查杀者。');
   L.push(wwReasoningDisciplineText());
   L.push((wwBoardHasGuard(w)
     ?(wwBoardHasAwakenedGuard(w)
@@ -45230,7 +45306,7 @@ async function wwVoteAI(p,pool,retryOpt){
     '若有人被指出时间线/规则硬冲突且仍为“已回应但未解决”，优先投她；不能改用发言顺序、警长票与放逐票不同、平民后软跳神这类非矛盾理由推翻。'+
     '若规则硬检查已经指出某名跳验人者的说法与机械狼学习、通灵显示或夜间时序正面冲突，必须优先复核并处理她。此时不能先去投她给出的查杀、咬她外围目标，或用另一个人的一次票型改口、口误和警徽流兑现覆盖这条硬伤。'+
     '若单边神职或上一位玩家公开列出具体狼点，投票判断必须回应其中最强的一条；枪口威胁不是证据，但也不能成为不回应事实的理由。'+
-    '\n投票前再查一次：本轮发言全都完成后才存在“单边神职”。出现多人同职业声明、或仍有人没发言时，不能叫单边。'+
+    '\n投票前再查一次：本轮发言全完、只有一份同职业声明、起跳者又不是末置位且后置有足够对跳窗口时，才能讨论“单边某神”。最后一位起跳或后置只剩一两人，不能叫单边；狼可以赌后置没有真神，后置少数人也可能是队友。'+
     '单边验人位报“查杀/狼人/机械狼”时，默认优先投查杀目标；被查杀者后跳本板实际存在的其他神职，不会自动把票翻回验人位。必须先用验人位的夜数、规则、假验或对跳硬冲突证明验人位有问题。'+
     '如果查杀先报、被查杀者此前没有当天发言机会，她后来亮本板实际存在的神职属于正常回应时点；但“时点正常”不等于身份为真，也不等于可以推翻单边查杀。'+
     '“机械狼与小狼不相认”不等于“机械狼不能通过公开信息推断后与小狼配合”；不得把这种可能性说成篡改逻辑或硬矛盾。'+
@@ -45260,15 +45336,20 @@ async function wwVoteAI(p,pool,retryOpt){
   if(baitHint)goodHint+='\n'+baitHint;
   if(roleCollision)goodHint+='\n出现公开神职碰撞时，“单边神职先不投”和“警徽移交默认可信”都只能算起点，不能直接闭合。票前必须说明你选哪条世界线、另一条为什么不成立；如果两条都还成立，就按“投错后谁会输、谁最像共同狼位”选，不能只写“她单边所以先信”。';
   if(claimAudit)goodHint+='\n'+claimAudit;
+  var soleKillWindowOpen=!!(soleKill&&soleKill.roundComplete&&(!soleKill.claimPosition||soleKill.claimWindow==='open'));
   if(soleKill)goodHint+='\n【单边查杀优先】'+
     (soleKill.roundComplete?'本轮发言已结束，':'本轮尚未全部发言完，暂不能封成最终单边，')+
     wwTag(soleKill.claim)+'当前是唯一仍存活且未退水的验人线，曾报 '+wwTag(soleKill.target)+'＝'+soleKill.result+'。'+
-    (soleKill.roundComplete?'没有验人位自身的硬矛盾时，默认票查杀目标 '+wwTag(soleKill.target)+'，不能把票投回单边验人位。':'若到投票时仍保持唯一验人线，没有验人位自身硬矛盾时应优先处理查杀目标。');
+    (soleKillWindowOpen?'她的起跳后置仍有足够对跳窗口，没有验人位自身的硬矛盾时，默认优先票查杀目标 '+wwTag(soleKill.target)+'，不能把票投回验人位。':
+      (soleKill.claimPosition?('但她起跳时后置只剩 '+soleKill.claimPosition.later+' 人，对跳窗口不足，不能只凭“没人对跳”自动锁票；仍要比较查杀目标回应、验人线和票型。'):
+        '暂不能只凭唯一验人线自动锁票，仍要比较查杀目标回应、验人线和票型。'));
   if(soleActive)goodHint+='\n【唯一活跃验人位本人保护】'+
-    (soleActive.roundComplete?'本轮发言已经完整结束，':'投票阶段仍需按当前存活状态核对，')+
+    ((soleActive.roundComplete&&soleActive.claimWindow==='open')?'本轮发言已经完整结束且起跳后置窗口较完整，':'投票阶段仍需按当前存活状态核对，')+
     wwTag(soleActive.claim.p)+'是当前唯一存活、未退水，且没有未翻牌死者竞争的'+
     (soleActive.roleKey==='medium'?'通灵师':'预言家')+'。'+
-    '普通好人不能仅凭“她也可能是狼”、狼坑数量刚好凑齐、发言风格或旧世界线反投她；必须有夜数、漏报、规则、查验结果或明确假验的正面硬冲突。';
+    ((soleActive.roundComplete&&soleActive.claimWindow==='open')
+      ?'普通好人不能仅凭“她也可能是狼”、狼坑数量刚好凑齐、发言风格或旧世界线反投她；必须有夜数、漏报、规则、查验结果或明确假验的正面硬冲突。'
+      :'但她的起跳位置使无人对跳几乎没有证据价值。不能只凭“唯一验人线”保护，也不能只凭末置位起跳判假；要比较实际查验、回应和硬矛盾。');
   if(goodCounter)goodHint+='\n【主持人判明的好人跳预者对跳 · 集中票】'+
     wwTag(goodCounter.good)+'已被主持人确认是好人，且到出局没有退水或作废'+goodCounter.claimName+'身份；'+
     wwTag(goodCounter.rival)+'是存活对跳者。没有'+wwTag(goodCounter.rival)+'自身的夜数、漏报、规则、查验或明确假验硬冲突时，主票应集中到'+
@@ -45321,7 +45402,7 @@ async function wwVoteAI(p,pool,retryOpt){
 function wwVoteFallbackTarget(p,pool,explicitBanUid){
   if(!p||!pool||!pool.length)return null;
   var soleKill=wwSoleClaimKillData(V.ww),banUid=explicitBanUid||null;
-  if(soleKill&&soleKill.roundComplete&&pool.indexOf(soleKill.claim)>=0)banUid=soleKill.claim.uid;
+  if(soleKill&&soleKill.roundComplete&&soleKill.claimWindow==='open'&&pool.indexOf(soleKill.claim)>=0)banUid=soleKill.claim.uid;
   var intents=wwOwnVoteIntentTargets(wwLastOwnSpeech(p));
   for(var i=intents.length-1;i>=0;i--){
     var hit=pool.filter(function(x){return Number(x.seq)===Number(intents[i])})[0];
@@ -45938,8 +46019,8 @@ function wwJudgePrompt(src,result,appeal,priorJudge){
   L.push('【复盘纪律】必须区分“聊爆”和“措辞差”：聊爆是原话与规则、验人时间线、票型承诺或技能结果正面冲突，且发言者没有给出能同时成立的替代解释；普通语气、口语歧义、发言靠后或警长票与放逐票不同，不能写成逻辑矛盾。若好人放过了未解决的聊爆，却因这些非矛盾理由出了人，要明确写成本局的真实误判，不能复述狼队的带票话术当事实。');
   L.push('【裁判核验顺序】评价任何人的推理前，必须先对照完整原话、发言轮次和真实身份/夜间记录。普通口语转述只要没有改变主体、时间、确定程度或真值，就不算篡改；不得拿细小措辞差别代替逻辑审查。'+
     '不得把“某玩家提出机械狼与小狼可能通过公开信息推断后配合”说成“她以为二者互认”；不相认只否定私密频道和开局已知身份，不否定配合可能。'+
-    '必须先区分“多人同职业声明”和“真正单边”：只要有两名以上玩家公开声称本板实际存在的同一神职，或本轮还有存活玩家没发完言，就不能把任何一方写成单边神职。若已确认只有一名未退水的验人位，并报出“查杀/狼人/机械狼”，应优先检查查杀目标；被查杀者后来自称本板实际存在的其他神职，不自动推翻查杀。还要核对被查杀者此前是否有当天发言机会：查杀先发出、她随后第一次轮到发言，亮身份是正常时点，但只是时点正常，不等于身份为真。'+
-    '若真验人位按规则必须上警、其他警上声明已经退水且无人继续对跳，那么单边通灵/预言默认按真验人位评价；不应再用“真验人位其实一直躲在警下没跳”这种极低概率世界线抵消主结论，除非有明确夜数、规则、假验或查验结果硬矛盾。'+
+    '必须先区分“多人同职业声明”和“真正单边”：只要有两名以上玩家公开声称本板实际存在的同一神职，或本轮还有存活玩家没发完言，就不能把任何一方写成单边神职。末置位起跳或后置只剩一两人时，也不能只凭无人对跳写成单边。若只有一名未退水的验人位并报出“查杀/狼人/机械狼”，仍要认真检查查杀目标，但“查杀目标值得优先核对”不等于“验人位已经单边坐实”。还要核对被查杀者此前是否有当天发言机会：查杀先发出、她随后第一次轮到发言，亮身份是正常时点，但只是时点正常，不等于身份为真。'+
+    '只有起跳后置对跳窗口较完整、其他声明退水且无人继续对跳时，公开唯一验人线才是较强正面线索；末置位或窄窗口起跳仍要同时保留悍跳世界线，不能用“真验人位一直躲在别处”当主反线，也不能反过来把无人对跳当确认。'+
     '公开报验只是一条未经证实的主张；验人线自洽、警徽流完整不能证明真假。若某人第二次仍拒绝用确切身份回应更具体的对手，应评价其信息价值和配合义务；平民明知别人报对身份仍不确认，会削弱真验人位，属于实际不利于好人的行为。'+
     '被通灵师发查验的玩家是否亮身份，要看亮明身份能否帮助好人分辨真通灵、是否会额外暴露仍有夜间价值的关键神职；不能把“没有亮身份”机械判狼。'+
     '同一目标同时有人报精确职业、有人只报模糊金水时，目标认下精确职业只会直接增强精确查验线；模糊金水最多得到“不冲突”的弱支持。不得把“认村民”写成给只报金水的假通灵兜底、抬轿或增加可信度。'+
