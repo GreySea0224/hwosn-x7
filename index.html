@@ -16718,6 +16718,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-08 · 死讯分析去重】
+狼人杀一个轮次出现死讯或平安夜后，第一个 AI 可以完整分析一次女巫开药、守卫守中、空刀、自刀等主要来源。后面的 AI 如果结论相同且没有新内容，直接略过死讯话题，不要专门说“我不重复/我不复读/前面说过了”；如果确实要承接，可以自然说“X号这点说得对”，再补自己的新内容。多人同结论不会算成多份证据。
+
 【最近更新 · 2026-12-07 · 前刚后放预声明与警下金风险】
 狼人杀的“前刚后放”现在明确是提前声明：玩家可以首置位发言，当时还没有任何验人位起跳；其中的“前、后”只看两名验人位的起跳顺序，不看声明者的座位。零名或一名起跳者时只算等待，不能评价为空放、没头没尾或无效。正确的“验人风险与力度”卡也补了硬边界：警下玩家没有警上发言机会，“警下金能随时在警上反水”是错误前提，不能拿它给报验者增加验人力度或换词复读；警上已经发过言的金水，风险反而较小。
 
@@ -17217,7 +17220,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=214;  /* 214：前刚后放预声明与警下金风险 */
+const GUIDE_VER=216;  /* 216：省略式死讯去重 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -35310,7 +35313,7 @@ function wwDeadWolfLastWordsText(w){
 function wwConfirmedKnightClueText(w){
   if(!w||!(w.log||[]).length)return '';
   var rows=wwPublicEventRows(w),out=[],seen={},confirmed={},hasAlive=false;
-  (w.log||[]).forEach(function(e){
+  (w.log||[]).forEach(function(e,ei){
     if(!e||e.k!=='sys')return;
     var t=String(e.text||''),m=t.match(/(?:觉醒骑士|骑士)\s*(\d{1,2})\s*号\s*决斗\s*(\d{1,2})\s*号/);
     if(!m)return;
@@ -35341,7 +35344,7 @@ function wwConfirmedKnightClueText(w){
     var p=wwPlayerByUid(uid);
     useLastWords(p,confirmed[uid]);
   });
-  (w.log||[]).forEach(function(e){
+  (w.log||[]).forEach(function(e,ei){
     if(!e||e.k!=='say'||!/^【遗言】/.test(String(e.text||'')))return;
     var p=wwPlayerByUid(e.who);
     if(!p)return;
@@ -36192,9 +36195,9 @@ function wwLastWordsHardStateText(p,w){
 }
 function wwLatestDeathSpeechText(w){
   if(!w||!w.log||!w.log.length)return '';
-  var current=Number(w.day)||1,scanDay=1,deaths=[],words=[],me=null;
+  var current=Number(w.day)||1,scanDay=1,deaths=[],words=[],me=null,deathIdx=-1;
   (w.players||[]).forEach(function(q){if(q&&q.isUser)me=q});
-  (w.log||[]).forEach(function(e){
+  (w.log||[]).forEach(function(e,ei){
     if(!e)return;
     var raw=String(e.text||''),dm=null;
     if(e.k==='sys'){
@@ -36202,7 +36205,9 @@ function wwLatestDeathSpeechText(w){
       if(dm)scanDay=Number(dm[1])||scanDay;
       if(scanDay!==current)return;
       var t=wwPublicSysText(raw,me);
-      if(/出局|死亡|双死|平安夜|平安日|被放逐|处刑/.test(t)&&!/遗言结束/.test(t)&&deaths.indexOf(t)<0)deaths.push(t);
+      if(/出局|死亡|双死|平安夜|平安日|被放逐|处刑/.test(t)&&!/遗言结束/.test(t)&&deaths.indexOf(t)<0){
+        deaths.push(t);deathIdx=Number(ei);
+      }
       return;
     }
     if(e.k!=='say'||scanDay!==current||!/^【遗言】/.test(raw))return;
@@ -36214,7 +36219,22 @@ function wwLatestDeathSpeechText(w){
   var b=wwBoard(w.count,w),out=['【本轮最新死讯与死者遗言 · 发言先分析】'];
   if(deaths.length)out.push('主持人公开死讯：\n'+deaths.slice(-8).map(function(x){return '· '+x}).join('\n'));
   if(words.length)out.push('死者遗言（未经翻牌的自述，不能说成主持人事实）：\n'+words.slice(-6).join('\n'));
-  out.push('· 这是当前轮最新公开证据。本轮发言不能只接着聊之前的验人、警徽或双跳；只要前面还没有人分析这些死讯和遗言，你必须先给出至少一条具体推断。若前面已经有人分析，不要换词重复，要补充新事实、比较另一条世界线，或说明为什么暂不采纳。');
+  if(deaths.length){
+    var rows=wwPublicEventRows(w),analyses=[];
+    rows.forEach(function(r){
+      if(!r||Number(r.day)!==current||Number(r.idx)<=deathIdx||/^【遗言】/.test(String(r.text||'')))return;
+      if(/平安夜|死讯|女巫[^。！？!?；;\n]{0,22}(?:药|救|开|没用)|守卫[^。！？!?；;\n]{0,22}(?:守|盾)|空刀|自刀/.test(String(r.text||'')))analyses.push(r);
+    });
+    if(analyses.length){
+      var first=analyses[0];
+      var firstQuote=String(wwClipSpeech(first.text,180,80)||'').replace(/[。；;]+$/,'');
+      out.push('· 当前死讯的主要分析已由 '+wwTag(first.p)+' 在 '+first.ref+' 先提出：'+firstQuote+
+        '。如果结论相同且没有新内容，就完全略过死讯话题，直接写你自己的其他判断或票向；不要报告自己是否省略，也不要把女巫药、守卫守中、空刀、自刀轮流再列一遍。确实要承接时可以用“X号这点说得对”，再补新内容。不同措辞不算不同结论，只有新结论、新证据或新的因果关系才展开。');
+    }else{
+      out.push('· 你是当前死讯发布后第一位分析发言者，可以完整说一次平安夜/死讯的主要来源；后面的玩家若结论相同且没有新内容，直接略过这个话题。');
+    }
+  }
+  out.push('· 这是当前轮最新公开证据。本轮发言不能只接着聊之前的验人、警徽或双跳；只要前面还没有人分析这些死讯和遗言，你必须先给出至少一条具体推断。前面已经有人分析且你没有新结论时，直接略过死讯话题，不要报告自己在省略。');
   out.push('· 先核对“死者自称什么身份、声称对谁用了什么技能、公开死亡名单是否吻合”，再列世界线。死讯与遗言冲突时，不能无视，也不能把遗言直接当成翻牌事实。');
   if(b.awakenedwolfbeauty){
     out.push('· 本板有觉醒狼美人。若死者自称女巫并说毒了X号，但X号仍在场、反而Y号死亡，必须立即检查“X号可能是觉醒狼美人，Y号作为替身顶掉毒药”的世界线；同时保留“守卫保住了X号”“女巫遗言不实或不完整”等竞争世界线，不能直接写成翻牌结论。');
@@ -41342,7 +41362,7 @@ function wwFirstDayIndependenceText(w,p){
   rows.forEach(function(r){if(r&&r.p&&!seen[r.p.uid]){seen[r.p.uid]=1;names.push(wwTag(r.p))}});
   if(names.length<3)return '';
   return '\n【第一轮防复读】本轮在你前面已有 '+names.length+' 名玩家发言：'+names.join('、')+'。'+
-    '如果某条核心理由已经被两个人以上完整说过，最多用半句应一声，不要再换词展开成一整段。'+
+    '如果某条核心理由已经被两个人以上完整说过，没有新增内容就不要再展开；确实要承接时最多自然说“X号这点说得对”，不要专门声明自己不复读。'+
     '之后欢迎补充任何此前没人说过的新内容，类型不限；也可以直接提出自己的狼坑、关系判断、疑问或不同世界线。若你确实没有新的内容，就简短说清票向，不要为了凑长度硬编。';
 }
 function wwLateGodExposureGuardText(w,p){
@@ -41525,7 +41545,7 @@ function wwDisputeRecordText(w,p,forVote){
 }
 /* 发言任务：先写身份盘和草稿纸，再写公开发言；好人与狼人都走同样的输出结构。 */
 function wwNaturalSpeechHint(){
-  return '\n【正常开口】按你的性格换着说。同意可以说“是的呀”“确实”“有道理”；不同意可以说“这不对吧”“这能对吗”“我信你个鬼”。别把“承认、接受、记得”压成“认、接、记”，少说“这账、很稳、很重”；凭感觉就说“我就是觉得”“我感觉”“大概”。别教人，也别用“先立规矩、把边界说清、结论先放这”的口气。这些只是示范，别固定复读。';
+  return '\n【正常开口】按你的性格换着说。同意可以说“是的呀”“确实”“有道理”；不同意可以说“这不对吧”“这能对吗”“我信你个鬼”。别把“承认、接受、记得”压成“认、接、记”，少说“这账、很稳、很重”；凭感觉就说“我就是觉得”“我感觉”“大概”。前面说过的内容没有新增就直接略过；确实要承接时自然说“X号这点说得对”。别教人，也别用“先立规矩、把边界说清、结论先放这”的口气。这些只是示范，别固定复读。';
 }
 function wwSpeakTask(p,base){
   /* 【改·去模板化】只讲「怎么开口」这一件事：把人设顶上来、允许长短不一和有情绪，
@@ -42351,7 +42371,7 @@ function wwReasoningDisciplineText(){
     '玩家的推理超前、想到多数人没提出的世界线、预判了后续局势，不等于狼。只评价事实前提、推导和结论是否成立；猜中后续走势也不能反推她开天眼，复杂推理更不是“只有狼才想得到”。'+
     '真人局里预判别人可能怎么发言、明天可能刀谁、自己死后怎么安排票和警徽，都是正常策略。使用“可能、大概、如果、我猜、下一步看”等表达时，不得当狼点，也不要用“预判让我不舒服、发言扣分、像在写台词”反复施压。只有把尚未发生的话说成已经发生、把预测直接当定罪事实，或本人已经实际回答后仍用预测代替原话，才需要指出；指出一次即可，之后听本人回答。'+
     '单边高可信神职出现小口误、语气差、用词不准时，可以要求她简短澄清；澄清后不得反复拿同一个措辞问题施压，更不能仅因此投她。只有与规则、时间线、查验结果或票型承诺发生正面硬冲突，且没有替代解释时，才能降级身份判断。'+
-    '同一核心理由如果前面已经有两名玩家完整说过，后续发言只能补充新的对象、新增事实或指出前一条推导的具体缺口；也可以直接说“嗯，前面说过了，我不重复”，不能换一批词复读成多个独立证据。'+
+    '同一核心理由如果前面已经有两名玩家完整说过，后续发言只能补充新的对象、新增事实或指出前一条推导的具体缺口；确实要承接时可以自然说“X号这点说得对”，没有新增内容就直接略过。'+
     '实际接徽人不在生前报的某一条分支里，不能单独证明被验者必狼：可能存在临时改验、原接徽人当夜死亡、转交最信任好人或狼警长做局。只有公开交接说明与规则、时间线、查验数量或实际落点同时正面冲突且没有替代解释时，才降级判断。'+
     '【证据先验真再采用】其他人先说了某条观点，不等于观点成立；多人复读也不等于多份证据。采用一条观点前，先核对它引用的原话、发言天数、主语、条件性和角色占位。条件句不能被改写成断言，反驳一个错误分支的人不能被写成提出该分支的人。'+
     '\n'+wwWolfPitScopeText()+
@@ -45380,7 +45400,7 @@ async function wwLastWords(p,resay){
     '时间够，把该交代的都说清楚，别只留一句话。提到别人时带上编号。只输出你要说的话。';
   task+=wwNaturalSpeechHint();
   task+='\n'+wwLastWordsHardStateText(p,w);
-  task+='\n【遗言复读限制】不要逐人复述前面已经说过、没有新增事实的观点；相同内容一句带过，把篇幅留给新的翻牌、技能结算、死者原话或你自己的更新判断。没有新内容可以短说。';
+  task+='\n【遗言复读限制】不要逐人复述前面已经说过、没有新增事实的观点；没有新内容就直接省掉，不要报告自己在省略。把篇幅留给新的翻牌、技能结算、死者原话或你自己的更新判断。';
   var resayPrompt=wwResayCorrectionText(resay,'留遗言');
   if(resayPrompt)task=resayPrompt+'\n\n'+task;
   var holdClaimRole='';
