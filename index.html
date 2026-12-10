@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-10 · 毒口、原话检索与翻牌来源】
+狼人杀通灵师/预言家夜里选验时会读取刚刚结束的白天，公开毒口、条件毒口和建议毒口都会提示；目标已被女巫点名要毒、进入主票或公开定狼时，验她的信息价值很低，不能因为狼面高就浪费一验。局内原话核对升级为可连续调用的只读检索工具：可以按短语、天数和座位查，最多三次；座位写错时也会返回其他玩家的相似原话和最早来源，避免把复述者误认成首提者。大多数身份出局、被票、夜死、被毒或被枪都不会翻牌；程序会按本局实际存在的骑士决斗、白痴、狼美人、自爆等来源列出翻牌可能，没有真实翻牌事件时不能说“X已翻狼/翻过牌”，也不要用“如果X翻狼”当口癖。
+
 【最近更新 · 2026-12-10 · 狼人杀排位积分】
 狼人杀新增排位积分和排行榜。裁判复盘时会在原输出里多给一条“胜方排名｜败方排名”，程序按固定积分表计分：胜方依次 +20、+16、+12、+10、+8……，败方依次 0、-4、-8、-10……，所以胜方玩家始终高于败方。用户、角色和内置NPC都会用稳定身份分别累计积分、场次和胜场；准备页和牌桌右上角新增奖杯入口，可查看所有玩家的排位榜。每局结算页会显示本局名次和加减分。首次复盘、重新生成复盘、MVP申诉改判和历史页重新评选都会按同一对局编号覆盖重算，不会刷新一次就重复加一次分；新裁判排名无效时保留旧积分。排位数据随本地备份保存。
 
@@ -17229,7 +17232,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=218;  /* 218：狼人杀排位积分与排行榜 */
+const GUIDE_VER=219;  /* 219：毒口、原话检索与翻牌来源 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -35158,6 +35161,8 @@ function wwFactsFor(p){
   if(nameNotice)L.push(nameNotice);
   var deathStatus=wwDeadIdentityStatusText(w);
   if(deathStatus)L.push(deathStatus);
+  var flipSources=wwFlipSourceRuleText(w);
+  if(flipSources)L.push(flipSources);
   var scarletState=wwScarletMarkStateText(w);
   if(scarletState)L.push(scarletState);
   var gunRule=wwBoardGunRuleText(w);
@@ -38634,6 +38639,8 @@ function wwPublicConfirmedFlip(w,p){
   var seq=String(Number(p.seq)||0);
   if(!seq||seq==='0')return null;
   var texts=(w.log||[]).filter(function(e){return e&&e.k==='sys'}).map(function(e){return String(e.text||'')});
+  var boomRe=new RegExp('(?:💥\\s*)?(?:白狼王\\s*|狼人\\s*)?'+seq+'\\s*号\\s*自爆');
+  if(texts.some(function(t){return boomRe.test(t)}))return {key:'wolf',label:'狼人'};
   var wolfRe=new RegExp('目标是狼人[^\\n]{0,12}'+seq+'\\s*号出局|'+seq+'\\s*号是狼人|(?:翻牌|确认)[^\\n]{0,8}'+seq+'\\s*号[^\\n]{0,8}狼人');
   if(texts.some(function(t){return wolfRe.test(t)}))return {key:'wolf',label:'狼人'};
   var knightRe=new RegExp('(?:觉醒骑士|骑士)[^\\n]{0,14}'+seq+'\\s*号[^\\n]{0,8}决斗');
@@ -38642,6 +38649,27 @@ function wwPublicConfirmedFlip(w,p){
     return {key:key,label:wwIdentityRoleName(key)};
   }
   return null;
+}
+function wwFlipSourceRuleText(w){
+  if(!w)return '';
+  var b=wwBoard(w.count,w),sources=[];
+  if(b.wolf)sources.push('普通狼主动自爆后公开为狼');
+  if(b.wolfking)sources.push('白狼王主动自爆后公开为狼');
+  if(b.knight||b.awakenedknight)sources.push('骑士/觉醒骑士的决斗结算');
+  if(b.wolfbeauty||b.awakenedwolfbeauty)sources.push('狼美人/觉醒狼美人特定白天结算');
+  if(b.idiot)sources.push('白痴被票后的翻牌');
+  var confirmed=(w.players||[]).filter(function(p){return p&&wwPublicConfirmedFlip(w,p)});
+  var text='【本局翻牌来源】';
+  if(sources.length)text+='本局可能公开身份的来源只有：'+sources.join('、')+'。';
+  else text+='本局没有公开翻牌来源。';
+  text+='大多数身份出局、被票、被毒、被枪或夜里死亡都不会自动翻牌。';
+  if(confirmed.length){
+    text+='当前已经公开翻牌：'+confirmed.map(function(p){return wwTag(p)+'（'+wwPublicConfirmedFlip(w,p).label+'）'}).join('、')+
+      '。对其他没有发生公开翻牌事件的人，仍不能说“已翻狼/翻过牌”，也不要用“如果X翻狼”作默认分支。';
+  }else{
+    text+='当前没有任何玩家已经公开翻牌。不要写“X已翻狼/翻牌狼”；也不要习惯性说“如果X翻狼我就……”。只有在真的发生自爆、决斗、白痴翻牌等公开事件后，才能这样称呼；否则改用“如果后续证据证明X是狼”“如果X被票出/出局后再判断”。';
+  }
+  return text;
 }
 function wwPublicDeathHow(p){
   var r=String(p&&p.killedBy||'');
@@ -38702,8 +38730,8 @@ function wwUnflippedFalseFlipText(w){
   dead.forEach(function(p){
     var seq=Number(p.seq)||0;
     if(!seq)return;
-    var reA=new RegExp('(?:^|[^0-9])'+seq+'\\s*号[^。！？!?；;\\n]{0,36}(?:(?:翻狼|翻牌狼|已翻狼|翻牌出局|已翻牌)|(?:翻牌|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家))');
-    var reB=new RegExp('(?:翻牌|翻狼|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,24}'+seq+'\\s*号[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家)');
+    var reA=new RegExp('(?:^|[^0-9])'+seq+'\\s*号[^。！？!?；;\\n]{0,36}(?:(?:翻狼|翻牌狼|已翻狼|翻牌出局|已翻牌|翻过牌(?:的)?狼)|(?:翻牌|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家))');
+    var reB=new RegExp('(?:翻牌|翻狼|翻过牌|已翻|确认|确定|已知)[^。！？!?；;\\n]{0,24}'+seq+'\\s*号[^。！？!?；;\\n]{0,18}(?:狼人?|好人|村民|神职|猎人|女巫|守卫|通灵师|预言家)');
     rows.forEach(function(r){
       if(!r||!r.p)return;
       String(r.text||'').split(/[。！？!?；;\n]+/).forEach(function(c){
@@ -39758,23 +39786,85 @@ function wwParseSourceQuery(raw){
   var m=String(raw||'').match(/【查原文】\s*([^\n]{1,100})/);
   return m?String(m[1]).trim():'';
 }
+var WW_RAW_SEARCH_TOOL={type:'function',function:{
+  name:'search_werewolf_raw',
+  description:'检索狼人杀里已经发生的公开原话。可按座位和天数精确查，也会自动返回同轮其他玩家的相似原话及最早来源。怀疑某人记错、篡改、没说过，或多人说过相似内容时使用。一次发言最多调用 3 次；不要只查一个可能写错的座位就下结论。',
+  parameters:{type:'object',properties:{
+    query:{type:'string',description:'要查找的原话或核心短语，尽量短而准确。'},
+    day:{type:'integer',description:'可选，第几天；不确定可不填。'},
+    seat:{type:'integer',description:'可选，发言者座位号；只怀疑归属时才填。即使用户写错座位，结果也会附全场最早相似来源。'}
+  },required:['query']}
+}};
+function wwRawNormText(t){
+  return String(t||'').replace(/\s+/g,'').replace(/[，,。！？!?；;：:“”"'‘’（）()【】\[\]…—\-]/g,'').toLowerCase();
+}
+function wwRawQueryParts(q){
+  var s=String(q||'').replace(/\s+/g,' ').trim();
+  var parts=s.split(/\s+/).filter(Boolean);
+  if(parts.length>1)return parts;
+  var n=wwRawNormText(s);
+  if(n.length<=8)return n?[n]:[];
+  var out=[];
+  for(var i=0;i<=n.length-4;i+=2)out.push(n.slice(i,i+4));
+  return out.slice(0,12);
+}
+function wwSearchPublicRawData(w,args){
+  args=args||{};
+  var query=String(args.query||''),day=Math.max(0,parseInt(args.day,10)||0),seat=Math.max(0,parseInt(args.seat,10)||0);
+  var rows=wwPublicEventRows(w).filter(function(r){return r&&(!day||Number(r.day)===day)});
+  var qn=wwRawNormText(query),parts=wwRawQueryParts(query);
+  function score(row){
+    var t=wwRawNormText(row&&row.text),s=0;
+    if(qn&&t.indexOf(qn)>=0)s=100;
+    else{
+      var hit=0;
+      parts.forEach(function(k){if(k&&t.indexOf(k)>=0)hit++});
+      if(parts.length&&hit===parts.length)s=70;
+      else if(hit)s=20*hit;
+    }
+    if(seat&&Number(row.p&&row.p.seq)===seat)s+=8;
+    return s;
+  }
+  var scored=rows.map(function(r){return {r:r,score:score(r)}}).filter(function(x){return x.score>0});
+  scored.sort(function(a,b){return b.score-a.score||Number(a.r.idx)-Number(b.r.idx)});
+  var exactRows=scored.filter(function(x){return x.score>=70});
+  var requested=scored.filter(function(x){return !seat||Number(x.r.p&&x.r.p.seq)===seat});
+  var others=scored.filter(function(x){return seat&&Number(x.r.p&&x.r.p.seq)!==seat});
+  var earliest=exactRows.slice().sort(function(a,b){return Number(a.r.idx)-Number(b.r.idx)})[0]||null;
+  function rowOut(x){
+    var r=x.r;
+    return {ref:r.ref,day:Number(r.day)||0,seat:Number(r.p&&r.p.seq)||0,name:String(r.p&&r.p.name||'玩家'),
+      text:String(r.text||''),match:x.score>=100?'exact':(x.score>=70?'phrase':'related'),
+      earliest:!!(earliest&&earliest.r.ref===r.ref)};
+  }
+  var out={ok:true,query:query,day:day||null,seat:seat||null,
+    matches:scored.slice(0,8).map(rowOut),
+    requestedMatches:requested.slice(0,6).map(rowOut),
+    otherSpeakerMatches:others.slice(0,6).map(rowOut),
+    earliest:earliest?rowOut(earliest):null};
+  if(!scored.length){
+    out.hint='没有找到足够接近的原话。可以换更短的关键短语，或去掉座位再搜一次。';
+  }else if(seat&&!requested.length){
+    out.hint='指定座位没有命中；已列出其他人的相似原话和最早来源，不能因此认定指定的座位说过这句话。';
+  }else if(earliest&&seat&&Number(earliest.r.p&&earliest.r.p.seq)!==seat){
+    out.hint='指定座位有相近内容，但更早的相似原话来自 '+Number(earliest.r.p.seq)+'号，必须核对最早来源和是否复述。';
+  }
+  return out;
+}
+function wwExecWwRawSearch(args){
+  if(!V.ww)return {ok:false,msg:'当前没有进行中的狼人杀对局。'};
+  return wwSearchPublicRawData(V.ww,args||{});
+}
 function wwSearchPublicRaw(w,query){
   var q=String(query||''),day=0,seq=0,m;
   m=q.match(/第\s*(\d+)\s*天/);if(m)day=Number(m[1])||0;
   m=q.match(/(\d{1,2})\s*号/);if(m)seq=Number(m[1])||0;
   var cleaned=q.replace(/第\s*\d+\s*天/g,'').replace(/\d{1,2}\s*号/g,'').replace(/[，,：:；;\s]+/g,' ').trim();
-  var keys=cleaned?cleaned.split(/\s+/).filter(Boolean):[];
-  var rows=wwPublicEventRows(w);
-  var hits=rows.filter(function(r){
-    if(day&&r.day!==day)return false;
-    if(seq&&Number(r.p.seq)!==seq)return false;
-    if(keys.length&&!keys.some(function(k){return r.text.indexOf(k)>=0}))return false;
-    return true;
-  });
-  if(!hits.length)return '没有找到匹配的公开原文。';
-  return hits.slice(-3).map(function(r){
-    return '【'+r.ref+' · 第'+r.day+'天 · '+(r.p.seq?r.p.seq+'号':'玩家')+'】\n'+String(r.text||'');
-  }).join('\n\n');
+  var data=wwSearchPublicRawData(w,{query:cleaned,day:day,seat:seq});
+  if(!data.matches||!data.matches.length)return data.hint||'没有找到匹配的公开原文。';
+  return data.matches.map(function(r){
+    return '【'+r.ref+' · 第'+r.day+'天 · '+(r.seat?r.seat+'号':'玩家')+'】\n'+r.text;
+  }).join('\n\n')+(data.hint?('\n\n'+data.hint):'');
 }
 /* ---------- 场记 AI：只整理公开信息，不参与游戏，也看不到真实身份 ---------- */
 function wwEmptyScribe(){
@@ -40993,6 +41083,15 @@ function wwCoreReasoningIssue(say,w){
     var dead=c.match(/(\d{1,2})\s*号[^。]{0,20}(?:出局|死了|走的)[^。]{0,22}(?:就是|是|确定|确认|已知|明牌|翻牌)[^。]{0,10}(?:好人|村民|平民|狼人|狼|民|神职)/)||
       c.match(/(\d{1,2})\s*号[^。]{0,24}(?:就是|是|确定为|确认是)?\s*(?:好人|村民|平民|狼人|狼|民)[^。]{0,12}(?:走的|出局的|离场的)/);
     if(dead&&!/(?:判断|认为|可能|按|如果|若|当作)/.test(c))return {kind:'deadRole',text:c,target:Number(dead[1])};
+    var flipClaim=c.match(/(\d{1,2})\s*号[^。！？!?；;\n]{0,24}(?:是|为|已经|确认)?\s*(?:翻牌狼|翻过牌的狼|已翻狼)/);
+    if(flipClaim){
+      var fp=wwPlayerByUidTarget(w,Number(flipClaim[1]));
+      if(fp&&!wwPublicConfirmedFlip(w,fp))return {kind:'falseFlip',text:c,target:fp.seq};
+    }
+    if(/(?:如果|若|要是|假如)[^。！？!?；;\n]{0,26}\d{1,2}\s*号[^。！？!?；;\n]{0,14}(?:翻狼|翻牌狼|翻牌)/.test(c)&&
+      !/(?:自爆|骑士|决斗|狼美人|白痴)/.test(c)){
+      return {kind:'futureFlip',text:c};
+    }
     if(/(?:女巫|毒药|开毒|毒死)[^。]{0,60}(?:所以|因此|说明|证明|等于|就是)[^。]{0,22}(?:狼|不是好人)/.test(c))
       return {kind:'poisonWolf',text:c};
     if(/(?:推理|逻辑|判断|结论|分析|发言|计划|狼坑)[^。]{0,18}(?:太快|太急|太早|太准|太完整|太全面|太强势|太顺|退路.{0,8}足|留.{0,8}后路|后路.{0,8}(?:铺得|整齐|太足|太多))[^。]{0,42}(?:狼|可疑|不信|投|票)/.test(c))
@@ -41811,7 +41910,7 @@ function wwSpeakTask(p,base){
     '【发言时点】某人在翻狼、决斗、出局等事件前已经说完，之后又没有新的发言机会时，不能说她“现在还怎样”“还不回头”或“没有回应”，也不能用她尚未发生的反应当证据。'+
     '只能引用她事件前的原话，并明确说明等她下一次发言再看。'):'';
   var publicReasoningRule='\n【公开证据硬规则】'+
-    '摘要、标题和首尾摘录只能用来定位，不能拿来给具体句子定罪。要引用原句、判“聊爆”、说“你原话如何”，或声称别人自认狼阵营、要求收队时，当前上下文必须先有完整原话；只有摘录时，第一行必须按现成格式写“【查原文】座位号 第几天 关键词”，查到完整原话后再完成这轮发言。'+
+    '摘要、标题和首尾摘录只能用来定位，不能拿来给具体句子定罪。要引用原句、判“聊爆”、说“你原话如何”，或声称别人自认狼阵营、要求收队时，当前上下文必须先有完整原话；只有摘录时，先调用 search_werewolf_raw 检索。座位不确定就只给短语，工具会自动返回同轮其他人的相似原话和最早来源。一次发言最多查3次，确认最早发言者和完整原话后再完成判断。'+
     '不能把“我只看到摘录”当结论，也不能在没有本人原句时虚构她说过接受狼队、认狼或收队的话。\n'+
     '【备选不是承诺】公开说“今晚守A或自守”“验A或B”“票A或B”只是列了两个可选方案，不是承诺必须选A。最后选择其中任一项都正常；例如自守和A夜间被刀完全相容，不能说这是“对不上”。只有明确说“绝不改、只做A、锁死A”才按锁死的承诺核对。\n'+
     '【守卫与平安夜】守中狼刀是实际收益，不能因为“刚好守中、连续守中、平安夜来得巧、过程太完整”就怀疑守卫或把她挂起来。没有规则、时间线、真实盾口或票型硬冲突时，守中只能提高她的守卫面。机械狼可能学到守卫，可以保留这条反线，但不能每个平安夜都用“太巧”重复踩她。\n'+
@@ -41898,7 +41997,7 @@ function wwSpeakTask(p,base){
     :'';
   var noveltyAsk='再写【本轮新增】：一句只给自己看的说明，写本轮新增的原话、票型、查验、技能结果或承诺冲突；没有就写“无新增”。公开发言若写“无新增”，控制在 2~4 句，最多引用一条旧观点，不能换词复读。';
   if(wwIsWolf(p))return plain+
-    '\n如需核对旧原文，第一行只写“【查原文】座位号 第几天 关键词”；程序会给出原文后让你重答，每轮最多一次。'+
+    '\n如需核对旧原文，优先调用 search_werewolf_raw。一次发言最多查3次；指定座位没找到时会自动给全场相近原话和最早来源。只有工具不可用时，才用“【查原文】座位号 第几天 关键词”兜底。'+
     '\n【输出】'+titleAsk+noveltyAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
       ?'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜机械狼风险｜高/中/低｜一条证据”。'
       :'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜高/中/低｜一条证据”。')+
@@ -41907,7 +42006,7 @@ function wwSpeakTask(p,base){
     '再写【草稿纸】：只有你看得到，写装身份、拉票、保谁、推谁。'+
     '再写【发言】：说给大家听，不能泄露草稿纸。';
   return plain+
-    '\n如需核对旧原文，第一行只写“【查原文】座位号 第几天 关键词”；程序会给出原文后让你重答，每轮最多一次。'+
+    '\n如需核对旧原文，优先调用 search_werewolf_raw。一次发言最多查3次；指定座位没找到时会自动给全场相近原话和最早来源。只有工具不可用时，才用“【查原文】座位号 第几天 关键词”兜底。'+
     '\n【输出】'+titleAsk+noveltyAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
       ?'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜机械狼风险｜高/中/低｜一条证据”。'
       :'再写【身份盘】：最多 6 行，只写最关键 4 名玩家和主世界线；格式“编号：阵营判断｜表面职业｜高/中/低｜一条证据”。')+
@@ -43524,7 +43623,9 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   WW_LAST_CTX_MISSING=!!((opt.speech||opt.requireContext)&&!contextReady);
   if(WW_LAST_CTX_MISSING)return '';
   var usr2=dyn?('【当前局面（每轮更新）】下面是主持人给你的最新情况，不是谁说的话：\n'+dyn+'\n\n'+usr):usr;
+  var useRawSearch=!!opt.rawSearch;
   var systemContent=(sys&&wwHushOn())?(sys+'\n\n'+WW_HUSH):sys;
+  if(useRawSearch)systemContent+='\n\n【局内原话检索工具】需要核对旧原话时可以调用 search_werewolf_raw，按短语、天数和可选座位查询。即使座位写错，工具也会返回其他人的相似原话和最早来源；一次发言最多调用 3 次，不要只查一次就下“没说过/记错”的结论。';
   var promptChars=String(systemContent||'').length+String(usr2||'').length;
   var metric={
     at:Date.now(),player:opt.player&&wwTag(opt.player)||'',speech:!!opt.speech,
@@ -43553,6 +43654,7 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   }catch(e){}
   var msgs=[{role:'system',content:systemContent},{role:'user',content:usr2}];
   var rushed=false;   /* 【新】她按过「打断→重新想」之后，给这个角色加一句「别想太久、快点直接说」 */
+  var rawTools=[WW_RAW_SEARCH_TOOL],rawToolCalls=0,rawToolFallback=false;
   /* 最多重来 20 次 —— 只有「被她打断」才会重来，不会自己空转 */
   for(var attempt=0;attempt<20;attempt++){
     WW_LAST={reason:''};
@@ -43560,14 +43662,43 @@ async function wwCall(sys,usr,maxtok,temp,opt){
     try{if(window.AbortController)ac=_WWAC=new AbortController()}catch(e){}
     try{
       var r1='';
-      var txt=String(await callAPI(msgs,
-        {stream:false,model:cfg.model,temp:(temp==null?.8:temp),maxtok:mt,signal:(ac?ac.signal:undefined),
-         onReasoning:function(r){r1+=String(r||'')}})||'').trim();
-      _WWAC=null;
-      WW_LAST={reason:r1.trim()};          /* 思考链整条留着：游戏结束时点开能看到完整的 */
-      return txt;
+      while(true){
+        var withTools=!!(useRawSearch&&!rawToolFallback&&rawToolCalls<3);
+        var response=await callAPI(msgs,
+          {stream:false,model:cfg.model,temp:(temp==null?.8:temp),maxtok:mt,signal:(ac?ac.signal:undefined),
+           tools:withTools?rawTools:undefined,tool_choice:withTools?'auto':undefined,
+           onReasoning:function(r){r1+=String(r||'')}});
+        var tcs=withTools&&response&&typeof response==='object'&&Array.isArray(response.tool_calls)?response.tool_calls:[];
+        var txt=String(withTools&&response&&typeof response==='object'?(response.content||''):(response||'')).trim();
+        if(tcs.length){
+          tcs=tcs.slice(0,Math.max(0,3-rawToolCalls));
+          tcs.forEach(function(tc,i){if(!tc.id)tc.id='wwraw'+Date.now()+'_'+(rawToolCalls+i+1)});
+          var assistantMsg={role:'assistant',content:response.content||null,tool_calls:tcs};
+          if(response&&response.reasoning_content)assistantMsg.reasoning_content=response.reasoning_content;
+          msgs.push(assistantMsg);
+          for(var ti=0;ti<tcs.length&&rawToolCalls<3;ti++){
+            var tc=tcs[ti]||{},fn=tc.function||{},args={};
+            try{args=JSON.parse(fn.arguments||'{}')}catch(e){args={}}
+            var result;
+            if(fn.name==='search_werewolf_raw')result=wwExecWwRawSearch(args);
+            else result={ok:false,msg:'狼人杀局内没有这个工具。'};
+            rawToolCalls++;
+            msgs.push({role:'tool',tool_call_id:String(tc.id||('wwraw'+rawToolCalls)),content:JSON.stringify(result)});
+          }
+          if(rawToolCalls>=3)msgs.push({role:'system',content:'原话检索已达本回合3次上限。现在根据已经返回的原文完成判断和发言；只有前面都没覆盖时才说没有找到。'});
+          continue;
+        }
+        _WWAC=null;
+        WW_LAST={reason:r1.trim()};          /* 思考链整条留着：游戏结束时点开能看到完整的 */
+        return txt;
+      }
     }catch(e){
       _WWAC=null;
+      if(useRawSearch&&!rawToolFallback){
+        rawToolFallback=true;
+        msgs[0].content=String(msgs[0].content||'')+'\n\n【检索工具不可用】这次接口没有正常处理工具调用。需要核对原话时退回旧格式：【查原文】座位号 第几天 关键词。';
+        continue;
+      }
       /* 她按的「重新想」：原样再来一次（不同浏览器报的错名字略有差别，都认） */
       if(_WWRETHINK!==tag&&e&&(e.name==='AbortError'||/abort/i.test(String(e&&e.name||e)))){
         /* 【新】她是嫌角色想太久才点的这个按钮：这次额外提醒一句，让它别做长篇推理、快点直接说 */
@@ -43585,7 +43716,7 @@ async function wwCall(sys,usr,maxtok,temp,opt){
 /* 发言专用的上下文保护：自动重建一次仍失败时，让用户选择重说或安全跳过，
    不把空局面直接交给模型编造死讯和别人的查验。 */
 async function wwCallSpeech(p,sys,usr,maxtok,temp,dynBase,fallback){
-  var gen=wwGenNow(),opts={speech:true,dynBase:String(dynBase||sys),player:p};
+  var gen=wwGenNow(),opts={speech:true,rawSearch:true,dynBase:String(dynBase||sys),player:p};
   while(true){
     var out=await wwCall(sys,usr,maxtok,temp,opts);
     if(!WW_LAST_CTX_MISSING)return out;
@@ -44807,20 +44938,24 @@ async function wwMaskWolfKillChoose(maskwolf){
 }
 function wwSeerNightIntentConflictText(w,pool){
   if(!w)return '';
-  var rows=wwPublicEventRows(w).filter(function(r){return r&&Number(r.day)===Number(w.day)});
+  var all=wwPublicEventRows(w),latestDay=0;
+  all.forEach(function(r){if(r&&Number(r.day)<=Number(w.day))latestDay=Math.max(latestDay,Number(r.day)||0)});
+  var rows=all.filter(function(r){return r&&latestDay&&Number(r.day)===latestDay});
   var poison=[],verify=[],seenP={},seenV={};
-  function add(list,seen,q,who,text){
+  function add(list,seen,q,who,text,conditional){
     if(!q||!q.alive||seen[q.uid])return;
-    seen[q.uid]=1;list.push({p:q,who:who,text:text});
+    seen[q.uid]=1;list.push({p:q,who:who,text:text,conditional:!!conditional,day:Number(who&&latestDay)||latestDay});
   }
   rows.forEach(function(r){
     String(r.text||'').split(/[。！？!?；;\n]+/).forEach(function(c){
-      if(/(?:今晚|今夜|明晚|准备|计划|建议|可以|打算|优先|记得|如果|要是|若|真女巫|你毒)/.test(c)||
+      if(/(?:今晚|今夜|明晚|准备|计划|建议|可以|打算|优先|记得|如果|要是|若|真女巫|你毒|毒(?:掉|了|给)?\s*\d{1,2}\s*号|往\s*\d{1,2}\s*号[^。！？!?；;\n]{0,8}(?:看|毒))/.test(c)||
         /\d{1,2}\s*号\s*(?:验|查验|摸)\s*\d{1,2}\s*[、/和或]\s*\d{1,2}/.test(c)){
         var pm=c.match(/(?:毒|开毒|用毒)\s*((?:\d{1,2}\s*号?)(?:\s*(?:、|\/|和|或者|或)\s*\d{1,2}\s*号?)*)/);
+        if(!pm)pm=c.match(/(?:毒药|这瓶|这瓶毒|开毒|下毒)[^。！？!?；;\n]{0,36}?往\s*(\d{1,2})\s*号/);
+        if(!pm)pm=c.match(/(?:往|毒口(?:是|为)?)\s*(\d{1,2})\s*号[^。！？!?；;\n]{0,20}(?:毒|这瓶|下毒)/);
         var pv=c.match(/(?:(?:建议|可以|最好|优先|记得)[^。！？!?；;\n]{0,18}?|\d{1,2}\s*号\s*)(?:验|查验|摸)\s*((?:\d{1,2}\s*号?)(?:\s*(?:、|\/|和|或者|或)\s*\d{1,2}\s*号?)*)/);
         if(pm)String(pm[1]||'').split(/\s*(?:、|\/|和|或者|或)\s*/).forEach(function(n){
-          add(poison,seenP,wwPlayerByUidTarget(w,Number(String(n).replace(/号/g,'').trim())),r.p,c.trim());
+          add(poison,seenP,wwPlayerByUidTarget(w,Number(String(n).replace(/号/g,'').trim())),r.p,c.trim(),/(?:如果|要是|假如|若)/.test(c));
         });
         if(pv)String(pv[1]||'').split(/\s*(?:、|\/|和|或者|或)\s*/).forEach(function(n){
           add(verify,seenV,wwPlayerByUidTarget(w,Number(String(n).replace(/号/g,'').trim())),r.p,c.trim());
@@ -44829,13 +44964,14 @@ function wwSeerNightIntentConflictText(w,pool){
     });
   });
   if(!poison.length&&!verify.length)return '';
-  var L=['【今晚行动冲突核对（只给你看）】'];
-  if(poison.length)L.push('· 公开毒药计划：'+poison.map(function(x){return wwTag(x.p)+'（'+wwTag(x.who)+'提出）'}).join('、')+'。');
+  var L=['【今晚行动冲突核对（只给你看）】'+(latestDay?('依据第 '+latestDay+' 天公开发言。'):'')];
+  if(poison.length)L.push('· 公开毒药计划：'+poison.map(function(x){return wwTag(x.p)+'（'+wwTag(x.who)+(x.conditional?'条件提出':'提出')+'）'}).join('、')+'。');
   if(verify.length)L.push('· 公开验人建议：'+verify.map(function(x){return wwTag(x.p)+'（'+wwTag(x.who)+'建议）'}).join('、')+'。');
   var noBadgePoisonNote=false;
   poison.forEach(function(x){
     if((pool||[]).some(function(q){return q&&q.uid===x.p.uid})){
-      L.push('· '+wwTag(x.p)+'可能当夜死于毒药。验她即使得到真实结果，也大概率缺少活人作公开证明；除非有特殊理由，优先比较不会当夜死亡、身份仍不明的存活玩家。');
+      L.push('· '+wwTag(x.p)+'可能当夜死于毒药。验她即使得到真实结果，也大概率缺少活人作公开证明；除非有特殊理由，优先比较不会当夜死亡、身份仍不明的存活玩家。'+
+        '高狼面不等于高查验价值：已经被公开定狼、进入主票或进入毒口的人，本来就可以靠票和毒处理，不应再消耗一验。');
       if(!wwHasBadge()&&!noBadgePoisonNote){
         noBadgePoisonNote=true;
         L.push('· 你现在没有警徽。如果原计划目标正好在这类毒口里，死亡不会造成警徽交接误读，不能为了守旧计划继续浪费最后一验；改验未解决位置不亏。');
