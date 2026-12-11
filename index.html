@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-11 · 局面重读卡死】
+狼人杀修复了竞选发言偶发停在“当前局面没有读取完整”、点“重试读取并发言”看起来没反应的问题。发言请求现在直接携带本轮完整局面，不再只靠临时缓存查表；点击重试会立即重绘并显示“正在重新读取局面并继续发言”，不会一直保留旧按钮。若临时缓存仍被连续生成的其他 AI 挤掉，用户明确点过重试后会按当前完整公开记录和发言者本人身份安全重建局面，不补剧情、不编查验、不生成保底发言。只有真实读取成功后才会继续这次 AI 发言。
+
 【最近更新 · 2026-12-11 · 压跳纠错与先入为主】
 狼人杀现在明确：退水只是主持人记录的竞选动作，本人没有退水发言窗口；不能在“退水时”要求她解释。压跳期间故意说“我知道/她是假的”属于诈狼诱饵，假验随退水作废，不能要求本人证明诱饵为真，也不能把作废前台词单独当票点；只有退水后继续坚持假身份带票或行动明显帮狼才另算。警上首置位、第一个开口、敢先跳或先报验不再给验人位真假加分，后置位说得完整也不自动更真；只有竞选结束退水后，当前唯一仍活跃的验人线可以作为现状参考，但也不是翻牌。AI准备说“她没明说站边、没给狼坑”时会先核对完整原话，一两句“因为单边预站X”或“主要怀疑X”就算明确表态，不要求每轮复读或首日交完整狼坑。某个旧主理由被回答、解释或纠正后必须清零，不能换一个小毛病继续维持原结论；要重新比较目标身上是否还有同等级或更强的独立理由，不限定固定类别，若更大矛盾或更合适的票口出现在别人身上就应改票。D1出现多人连续集火时也会加载重新判边，多数复述、旧票和怕改口没面子都不能代替新证据。
 
@@ -17250,7 +17253,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=225;  /* 225：压跳纠错与先入为主 */
+const GUIDE_VER=226;  /* 226：局面重读卡死 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -42377,6 +42380,11 @@ function wwCarryDynContext(from,to){
 }
 async function wwSpeak(p,sys,resay,actionOpts){
   var sysBase=String(sys||'');
+  var directDyn='';
+  try{
+    directDyn=(WW_LAST_DYN_SYS===sysBase)?String(WW_LAST_DYN_TEXT||''):
+      String((WW_DYNMAP&&WW_DYNMAP[sysBase])||'');
+  }catch(e){}
   wwMarkSpeechStart(p);
   if(p)p._lastSayTitle='';
   var resayPrompt=wwResayCorrectionText(resay,'发言');
@@ -42387,7 +42395,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
     sys=String(sys||'')+wwSpeechActionPrompt(p,actionAllow);
   wwCarryDynContext(sysBase,sys);
   var noRawFirst=!!(actionOpts&&actionOpts.noRawSearch);
-  var raw=String(await wwCallSpeech(p,sys,(resayPrompt?'请按重说要求重新发言。':'请发言。'),wwSayMax(),.9,sysBase,'',noRawFirst)||'').trim();
+  var raw=String(await wwCallSpeech(p,sys,(resayPrompt?'请按重说要求重新发言。':'请发言。'),wwSayMax(),.9,sysBase,'',noRawFirst,directDyn)||'').trim();
   if(V.ww&&V.ww.awakenedKnightInterrupt)return '';
   var act=wwTakeSpeechActionMarkers(p,raw,actionAllow);
   if(act.boom)return '';
@@ -42396,7 +42404,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
   if(searchQ){
     var hits=wwSearchPublicRaw(V.ww,searchQ);
     raw=String(await wwCallSpeech(p,sys,'你请求核对旧原文：'+searchQ+'\n\n'+hits+
-      '\n\n请根据上面的完整原文重新完成原任务。必须结合原文判断，不要再输出【查原文】，也不要再凭记忆说对方没解释。',wwSayMax(),.9,sysBase,'',true)||'').trim();
+      '\n\n请根据上面的完整原文重新完成原任务。必须结合原文判断，不要再输出【查原文】，也不要再凭记忆说对方没解释。',wwSayMax(),.9,sysBase,'',true,directDyn)||'').trim();
     act=wwTakeSpeechActionMarkers(p,raw,actionAllow);
     if(act.boom)return '';
     raw=act.text;
@@ -42408,7 +42416,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
   var sp=wwSplitDraft(raw);
   if(!sp.say&&!sp.draft){
     /* 接口回了空：再要一次，别让角色当场哑掉 */
-    raw=String(await wwCallSpeech(p,sys,'请直接说你要说的话。',wwSayMax(),.9,sysBase,'',true)||'').trim();
+    raw=String(await wwCallSpeech(p,sys,'请直接说你要说的话。',wwSayMax(),.9,sysBase,'',true,directDyn)||'').trim();
     act=wwTakeSpeechActionMarkers(p,raw,actionAllow);
     if(act.boom)return '';
     raw=wwTakeTitle(p,act.text);
@@ -42427,9 +42435,14 @@ async function wwSpeak(p,sys,resay,actionOpts){
         '再自然说明警徽流或站边，不要写标题、身份盘或草稿纸，只输出可直接公开的一整段话。';
     }
     var sys2Base=wwSysFor(p,compactTask);
+    var directDyn2='';
+    try{
+      directDyn2=(WW_LAST_DYN_SYS===sys2Base)?String(WW_LAST_DYN_TEXT||''):
+        String((WW_DYNMAP&&WW_DYNMAP[sys2Base])||'');
+    }catch(e){}
     var sys2=String(sys2Base||'')+(resayPrompt?('\n\n'+resayPrompt):'');
     wwCarryDynContext(sys2Base,sys2);
-    var s2raw=String(await wwCallSpeech(p,sys2,'请直接公开发言。',wwSayMax(),.9,sys2Base,'',true)||'').trim();
+    var s2raw=String(await wwCallSpeech(p,sys2,'请直接公开发言。',wwSayMax(),.9,sys2Base,'',true,directDyn2)||'').trim();
     var s2=wwTakeTitle(p,s2raw);
     var ib2=wwTakeIdentityBoard(p,s2);
     s2=ib2.text;
@@ -43433,6 +43446,8 @@ function wwGuardHistoryText(p,w){
    先攒在 dyn 里，交给 wwCall 附到用户消息中——这样一局里几十次调用都能反复命中缓存。 */
 var WW_DYNMAP={};
 var WW_DYNMETA={};
+var WW_LAST_DYN_TEXT='';
+var WW_LAST_DYN_SYS='';
 var WW_LAST_CTX_MISSING=false;
 var WW_PROMPT_METRICS=[];
 var WW_PROMPT_DEDUPE_LAST={system:0,dynamic:0};
@@ -43689,6 +43704,8 @@ function wwSysFor(p,task){
   var dynPack=wwDedupePromptLines(dyn.filter(function(x){return x}).join('\n\n'));
   var sysTxt=sysPack.text,dynTxt=dynPack.text;
   WW_PROMPT_DEDUPE_LAST={system:sysPack.removed,dynamic:dynPack.removed};
+  WW_LAST_DYN_TEXT=dynTxt;
+  WW_LAST_DYN_SYS=sysTxt;
   try{
     WW_DYNMAP[sysTxt]=dynTxt;
     WW_DYNMETA[sysTxt]={p:p,task:task,dedupe:{
@@ -43743,7 +43760,8 @@ async function wwCall(sys,usr,maxtok,temp,opt){
   function hasPublicHistory(text){
     return !!text&&String(text).indexOf('【到现在为止发生的事（所有人都知道）】')>=0;
   }
-  var dyn=readDyn(sys);
+  var directDyn=String(opt.directDyn||'');
+  var dyn=hasPublicHistory(directDyn)?directDyn:readDyn(sys);
   var base=String(opt.dynBase||'');
   if(!hasPublicHistory(dyn)&&base)dyn=readDyn(base);
   if(!hasPublicHistory(dyn)&&opt.player&&opt.contextTask){
@@ -43762,6 +43780,16 @@ async function wwCall(sys,usr,maxtok,temp,opt){
     try{
       var rebuiltByMeta=wwSysFor(meta.p,meta.task);
       dyn=readDyn(sys)||readDyn(rebuiltByMeta)||(base?readDyn(base):'');
+    }catch(e){}
+  }
+  if(!hasPublicHistory(dyn)&&opt.emergencyContext&&opt.player){
+    /* 用户已经点过“重新读取”，但提示词缓存仍可能因为连续生成多名 AI 被挤掉。
+       这时直接用当前完整公开记录和本人身份重建安全局面；不补剧情、不编查验。 */
+    try{
+      var emergencyLog=String(wwPublicLog()||'').trim();
+      if(emergencyLog){
+        dyn='【到现在为止发生的事（所有人都知道）】\n'+emergencyLog+'\n\n'+wwFactsFor(opt.player);
+      }
     }catch(e){}
   }
   var contextReady=hasPublicHistory(dyn);
@@ -43863,15 +43891,32 @@ async function wwCall(sys,usr,maxtok,temp,opt){
 }
 /* 发言专用的上下文保护：自动重建一次仍失败时只允许重试，
    不把空局面直接交给模型编造死讯和别人的查验，也不生成假发言。 */
-async function wwCallSpeech(p,sys,usr,maxtok,temp,dynBase,fallback,noRawSearch){
-  var gen=wwGenNow(),opts={speech:true,rawSearch:!noRawSearch,dynBase:String(dynBase||sys),player:p};
+async function wwCallSpeech(p,sys,usr,maxtok,temp,dynBase,fallback,noRawSearch,directDyn){
+  var gen=wwGenNow(),emergency=false,retryCount=0;
+  var retryMsg='正在重新读取局面并继续发言…';
+  var opts={speech:true,rawSearch:!noRawSearch,dynBase:String(dynBase||sys),player:p,
+    directDyn:String(directDyn||'')};
   while(true){
+    opts.emergencyContext=emergency;
     var out=await wwCall(sys,usr,maxtok,temp,opts);
-    if(!WW_LAST_CTX_MISSING)return out;
+    if(!WW_LAST_CTX_MISSING){
+      if(V.ww&&V.ww.msg===retryMsg)V.ww.msg='';
+      return out;
+    }
     if(wwStaleG(gen))return '';
-    var r=await wwAskOpt('当前局面没有读取完整，先不让 AI 猜。',[['重试读取并发言',1]]);
+    if(V.ww&&V.ww.msg===retryMsg)V.ww.msg='';
+    var label=retryCount
+      ? '局面重新读取还没接上，先不让 AI 猜。再点一次会按当前完整公开记录和本人身份重建。'
+      : '当前局面没有读取完整，先不让 AI 猜。';
+    var r=await wwAskOpt(label,[['重试读取并发言',1]]);
     if(wwStaleG(gen))return '';
     if(!r||Number(r.val)!==1)return fallback||'';
+    retryCount++;
+    emergency=true;
+    if(V.ww){
+      V.ww.msg=retryMsg;
+      try{render(true)}catch(e){}
+    }
   }
 }
 function wwSpeechEmptyError(p){
@@ -47269,7 +47314,9 @@ function wwPick(uid){
 }
 function wwPickOpt(v){
   var w=V.ww;if(!w.userAsk||w.userAsk.kind!=='opt')return;
-  var r=w.resolve;w.userAsk=null;w.resolve=null;r({val:v});
+  var r=w.resolve;w.userAsk=null;w.resolve=null;
+  try{render(true)}catch(e){}
+  r({val:v});
 }
 function wwSay(skip){
   var w=V.ww;if(!w.userAsk||w.userAsk.kind!=='say')return;
