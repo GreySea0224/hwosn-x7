@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-11 · 警徽流顺延与守卫连守】
+狼人杀修复了警徽流误解析：出现“原计划验1、4、7，先验1；1已归，顺延先验4；7是下一验位”时，程序不再把“7号是下一验位”倒过来识别成“下一验7号”。风险审计会分开显示完整顺延名单、因目标出局顺延后的当前首验和后续未验位，并在原话摘录里保留真正包含警徽流、顺延或改验的中间段落。普通守卫规则也补强：公共板子卡和普通狼夜间提示都会明确写出“每夜守一人，可以自守，不能连续两晚守同一名玩家；只挡狼刀，不挡毒，同守同救会死”。狼仍不知道守卫私密守了谁，只有存在可靠公开信息时，才能推理上一夜被守目标本夜不能再被同一守卫连守。
+
 【最近更新 · 2026-12-11 · 备份导出的排位数据】
 狼人杀修复了导出备份时提示“LS_WWRANK is not defined”的问题。通用备份代码现在直接读写固定存储键“wh_wwrank”，不再跨脚本引用狼人杀局部变量；手动导出、自动备份和包含排位积分与排行榜数据的备份导入都会恢复正常。已有排位数据不需要迁移，也不会因为这次修复被删除或重置。
 
@@ -17259,7 +17262,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=228;  /* 228：备份导出的排位数据 */
+const GUIDE_VER=229;  /* 229：警徽流顺延与守卫连守 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36971,7 +36974,7 @@ function wwBoardLine(){
     (w.count===12?'12 人局按屠边判胜负：狼人杀光全部村民或全部神职即胜。':'')+
     (b.idiot?('（白痴白天被票翻牌免死，之后能发言但不能投票；夜里照常会死。）'):'')+
     (b.dancer?('（舞者从第二夜起每晚选 3 名存活玩家进入舞池；每名玩家整局只能进入一次。舞池内按面具后的阵营比较，人数较少的一方出局；三人同阵营时舞会平安。只有舞者自己在舞池时，舞池三人才当夜免疫狼刀；舞者没进池时没有狼刀免疫。舞者免疫女巫毒药。）'):'')+
-    (b.guard?('（守卫每晚守一人（含自己），不能连守；只挡狼刀，同守同救会死。）'):'')+
+    (b.guard?('（守卫每晚守一人（含自己），不能连续两晚守同一名玩家；只挡狼刀，不挡女巫毒药，同守同救会死。）'):'')+
     (b.knight?('（骑士每局可决斗一次：自己发言时可以决斗，其他人全部发言完、投票前还可以再考虑一次。命中狼人则对方立即出局、白天结束；命中好人则骑士出局、白天继续。警长竞选和平票 PK 时不能决斗。）'):'')+
     (b.wolfbeauty?('（狼美人属于狼人阵营，和普通狼互认并共同刀人。每晚魅惑一名其他存活玩家，不能连续两晚魅惑同一人；狼美人因夜晚、放逐或猎人枪出局时，当前魅惑目标随之出局。因骑士决斗出局时不能发动魅惑，不翻牌，目标继续存活。夜晚出局不公开跟随关系；白天放逐时狼美人翻牌并公开当前魅惑目标。）'):'')+
     (b.awakenedknight?('（觉醒骑士整局只能发动一次连锁决斗：白天放逐发言阶段可随时翻牌。命中狼人后可继续或停手，停手后当前出局者留遗言并入夜；命中好人则双方出局，留遗言后继续白天流程。每名玩家整局只能被决斗一次。觉醒守卫每天可在夜晚或白天放逐发言阶段发动一次保护，持续到当天白天结束，不能连续两天守同一人；保护觉醒狼美人本人可阻止替身触发，保护替身目标无效。觉醒狼美人每隔一晚魅惑一次，魅惑只保护发动当夜及紧接的白天，第一次面临出局时由目标替代。）'):'')+
@@ -37664,11 +37667,11 @@ function wwBadgeFlowStrategy(w,x){
   };
 }
 function wwBadgeFlowSequenceFromText(txt){
-  var s=String(txt||''),re=/(?:(?:警徽流|徽流)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验|继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}\s*号?(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2}\s*号?)*)/g;
+  var s=String(txt||''),re=/(?:(?:警徽流|徽流|原计划)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验)(?:\s*(?:开|留|给|是|为|成|到|去))?\s*|(?:继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}\s*号?(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2}\s*号?)*)/g;
   var m,best=null,bestScore=-99;
   while((m=re.exec(s))){
     var prefix=s.slice(Math.max(0,m.index-80),m.index);
-    var selfLabelled=/(?:警徽流|徽流)\s*(?:我|本人|本宫|朕)/.test(m[0]);
+    var selfLabelled=/(?:警徽流|徽流|原计划)\s*(?:我|本人|本宫|朕)?/.test(m[0]);
     var quote=/[。！？!?；;\n]\s*(?:\d{1,2}\s*号|她|他|对方)[^。！？!?；;\n]{0,30}(?:说|称|表示|原话|刚才|提到)[^。！？!?；;\n]{0,24}$/.test(prefix)||
       /(?:原话|复述|转述|照搬|引用)[^。！？!?；;\n]{0,28}$/.test(prefix);
     var otherSubject=/(?:\d{1,2}\s*号|她|他|对方)(?:的)?\s*$/.test(prefix);
@@ -37685,9 +37688,17 @@ function wwBadgeFlowSequenceFromText(txt){
   return out;
 }
 function wwBadgePlanTargetFromText(txt){
+  var s=String(txt||''),chg=null,cm,chgRe=/改验(?:为|成|到|去|至)?\s*(\d{1,2})\s*号/g;
+  while((cm=chgRe.exec(s)))chg=Number(cm[1])||null;
+  if(chg)return chg;
+  var clauses=String(txt||'').split(/[。！？!?；;\n]+/);
+  for(var i=clauses.length-1;i>=0;i--){
+    var c=clauses[i];
+    var m=c.match(/(?:顺延(?:到|为|成|至|先)?(?:验|查验|摸)?|先验|提前验|下一验(?!位)|下一轮验(?!位)|今晚验|今夜验|明晚验|准备验|计划验)\s*(\d{1,2})\s*号/);
+    if(m)return Number(m[1])||0;
+  }
   var flow=wwBadgeFlowSequenceFromText(txt);
   if(flow.length)return flow[0];
-  var clauses=String(txt||'').split(/[。！？!?；;\n]+/);
   for(var i=clauses.length-1;i>=0;i--){
     var m=clauses[i].match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|下一验|下一轮验|准备|计划|继续(?:按上次)?顺验)[^。！？!?；;\n]{0,24}?(?:验|查验|摸|顺验)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
     if(m)return Number(m[1])||0;
@@ -37728,14 +37739,7 @@ function wwBadgeExitInfo(sh,w){
 }
 /* 只取明确的未来验人计划，不拿警徽流首位冒充已经发生的查验。 */
 function wwBadgePlannedVerifyFromText(txt){
-  var clauses=String(txt||'').split(/[。！？!?；;\n]+/);
-  for(var i=clauses.length-1;i>=0;i--){
-    var c=clauses[i];
-    if(/(?:昨晚|昨夜|已经验|验到|验了|查验结果)/.test(c)&&!/(?:今晚|今夜|明晚|准备|计划|改验)/.test(c))continue;
-    var m=c.match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|下一验|下一轮验|准备|计划|继续(?:按上次)?顺验)[^。！？!?；;\n]{0,32}?(?:验|查验|摸|顺验)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
-    if(m)return Number(m[1])||0;
-  }
-  return 0;
+  return Number(wwBadgePlanTargetFromText(txt)||0);
 }
 function wwBadgeLatestPlan(sh,w){
   if(!sh||!w)return null;
@@ -42327,8 +42331,7 @@ function wwLastPlannedSeerTarget(p,w){
     if(r&&r.uid===p.uid&&Number(r.day)<Number(w.day))old.push(String(r.text||''));
   });
   for(var i=old.length-1;i>=0;i--){
-    var pm=old[i].match(/(?:(?:今晚|今夜|明晚|明天|下一晚|下一夜|准备|计划)[^。！？!?；;\n]{0,20}?(?:验|查验|摸)|改验(?:为|成|到|去)?)\s*(\d{1,2})\s*号/);
-    var seq=pm?Number(pm[1]):wwBadgePlanTargetFromText(old[i]);
+    var seq=wwBadgePlanTargetFromText(old[i]);
     if(!seq){
       var fm=old[i].match(/(\d{1,2})\s*号[^。！？!?；;\n]{0,20}?(?:先进验|进验|放顺验|顺验)/);
       if(fm)seq=Number(fm[1]);
@@ -44680,7 +44683,7 @@ function wwWolfNightPlanHint(p){
   var guardPlan=hasGuard
     ?(awakenedGuard
       ?'本板有觉醒守卫，可自守；保护能挡狼刀、毒、放逐和觉醒骑士决斗，且不能连续两天守同一人。公开守人记录若可信：上一夜被守的X今夜不能再守X，若刀X就能直接屠民/屠神，应优先执行终局刀；攻击公开守卫前必须考虑她是否能自守。'
-      :'本板有守卫，但开局不等于知道守卫是谁。只有一名公开通灵/预言且守卫未死、守口不明时，她通常是最可能被守的位置；若刀她只能验证守卫、不能封住关键查验，默认优先考虑外置刀口或做假刀，不能只因“她是最大威胁”就硬撞盾。只有下一验可能直接锁定核心狼、追回轮次，且守卫不易守住她时，才提高刀口优先级。')
+      :'本板有普通守卫。守卫每夜守一名存活玩家（可以自守），不能连续两晚守同一人；只挡狼刀，不挡女巫毒药，同守同救会死。开局不等于知道守卫是谁，也不知道她守过谁。只有一名公开通灵/预言且守卫未死、守口不明时，她通常是最可能被守的位置；若刀她只能验证守卫、不能封住关键查验，默认优先考虑外置刀口或做假刀，不能只因“她是最大威胁”就硬撞盾。只有在可靠公开信息已经确认上一夜确实守了X时，才能按“本夜不能再连守X”提高回刀X的价值；仅凭平安夜不能确认。只有下一验可能直接锁定核心狼、追回轮次，且守卫不易守住她时，才提高刀口优先级。')
     :'本板没有守卫，不能盘守卫守人、连守、撞盾或双盾。判断平安夜和刀口时，只使用本板实际存在的机制：女巫解药、舞者舞池免疫、狼队空刀/收刀，以及本局实际存在的其他技能。';
   var dancerPlan=hasDancer
     ?'【舞者保护风险】本板有舞者。舞者只有在本人也进入舞池时，舞池三人才当夜免疫狼刀；她没进池时舞池不提供狼刀免疫。刀疑似预言家或其他关键好人前，必须比较：她是否可能被舞者放进舞池、舞者是否可能把本人也放进池、舞者是否还存活且未用过本局入池资格。目标没死不等于女巫解药，也可能撞上舞池免疫。不要默认“刀预言家必中”。'
@@ -45197,6 +45200,7 @@ function wwSeerNightSurvivalAuditText(p,w,pool){
   var planned=wwLastPlannedSeerTarget(p,w);
   var planRows=wwBadgeFlowPlanRows(w).filter(function(x){return x&&x.p&&x.p.uid===p.uid});
   var planRow=planRows.length?planRows[planRows.length-1]:null;
+  var planFlow=planRow&&planRow.row?wwBadgeFlowSequenceFromText(planRow.row.text):[];
   var claim=wwActivePublicSeerClaim(p,w);
   var same=[];
   if(p.role==='seer')same=wwLivingPublicSeerClaims(w);
@@ -45212,8 +45216,26 @@ function wwSeerNightSurvivalAuditText(p,w,pool){
   var noBadgeLastCheck=!badge&&claim&&!claim.retractedDay&&Number(w.day)>=2;
   var L=['【今夜改验前·生存审计（只给你看）】',
     '· 当前死亡风险：'+level+'。'+(reasons.length?('依据：'+reasons.join('；')+'。'):'目前没有明显的公开暴露信号。')];
-  if(planned)L.push('· 上一轮公开计划验：'+wwTag(planned)+(planned.alive?'（仍存活）':'（已出局）')+'。');
-  if(planRow&&planRow.row)L.push('· 最近公开警徽流原话：'+wwClipSpeech(String(planRow.row.text||''),220,90));
+  if(planFlow.length){
+    var plannedSeq=planned?Number(planned.seq):0;
+    var flowText=planFlow.map(function(seq){
+      var q=(w.players||[]).filter(function(x){return x&&Number(x.seq)===Number(seq)})[0];
+      var mark=Number(seq)===plannedSeq?'（当前首验）':(q&&!q.alive?'（已出局）':'');
+      return Number(seq)+'号'+mark;
+    }).join(' → ');
+    L.push('· 公开完整顺验：'+flowText+'。');
+    if(planned)L.push('· 按已经出局的顺延或明确改验后，上一轮公开计划当前首验是：'+wwTag(planned)+
+      (planned.alive?'（仍存活）':'（已出局）')+'。其余号码只是后续验位，不能提前当成本轮计划目标。');
+  }else if(planned){
+    L.push('· 上一轮公开计划当前首验：'+wwTag(planned)+(planned.alive?'（仍存活）':'（已出局）')+'。');
+  }
+  if(planRow&&planRow.row){
+    var planText=String(planRow.row.text||'');
+    var planAt=planText.search(/(?:警徽流|徽流|原计划|顺延|改验)/);
+    var planExcerpt=planAt>=0?planText.slice(Math.max(0,planAt-60),Math.min(planText.length,planAt+320)):
+      wwClipSpeech(planText,220,90);
+    L.push('· 最近公开警徽流原话：'+planExcerpt);
+  }
   var protection=wwBoard(w.count,w).guard||wwBoard(w.count,w).witch;
   if(protection)L.push('· 本板存在保护类神职，但你现在不能把“昨夜没死”当成今夜一定有人继续保护；连续保护条件和女巫药量都可能改变。');
   if(planned&&planned.alive&&planned!==p){
@@ -54651,6 +54673,7 @@ function wwInfoHTML(){
     }
   }
   if(b.witch)rules.push('女巫：解药、毒药各一瓶，同一晚限用一瓶。网杀和面杀都全程不能自救。');
+  if(b.guard)rules.push('守卫：每夜守一名存活玩家，可以自守，不能连续两晚守同一人；只挡狼刀，不挡女巫毒药；同守同救会死亡。');
   if(b.hunter)rules.push(w.count===12?'猎人：被毒杀不能开枪；若她是最后一名神职，夜间被狼刀后按狼刀在先直接判狼人胜，不再获得开枪机会。':'猎人：被毒杀不能开枪。');
   if(b.medium)rules.push('通灵师：每晚查验一名存活玩家的具体表面身份。机械狼没学习时显示机械狼，学习后显示它学到的身份。第一次公开或尚无更具体对手查验时，可以选择报确切身份，也可以只报“好人身份/神职金水/民及民以上金水”；第一次模糊不等于假验。对手已报更具体身份后，下一次仍拒绝用确切身份回应会成为强烈狼点；目标死亡后继续藏身份收益更低。但真通灵师验到另一个通灵师时，对方只可能是机械通灵师，必须直接报查杀。');
   if(b.beehunter)rules.push('蜂之狂猎：从第二夜起可跳过或选择两名不同的其他存活玩家，可以跨夜重复选上一夜的人，但不能选自己。两狼则两名狼人出局；一狼一好无效；两好则永久失去技能，但要到下一夜才会知道自己已经失能。已公开的带印记目标被选中会因猩红之子在夜里出局。');
