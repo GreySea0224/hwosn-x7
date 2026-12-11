@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-11 · 黑死病夜死遗言】
+狼人杀修复了隐藏黑死病局里真人第一夜被毒后不能留遗言的问题。夜死遗言前的终结判断现在和正式胜负判断使用同一套黑死病规则：不会因为黑死病本来就没有狼人，就把“存活狼人为0”误当成游戏已经结束；混血儿也会正确计入村民侧。真人只要第一夜真实死亡且游戏尚未结束，就会先盲留遗言，再进入“夜间 · 你的房间”，最后公开遗言。
+
 【最近更新 · 2026-12-11 · 准备页黑死病状态残留】
 狼人杀修复了准备页在所有板子下面都显示“黑死病”的问题。上一局实际抽到隐藏黑死病后留下的内部标记，不会再带到切板子、切人数、载入预设或重新进入准备页的新配置里；明确选择“黑死病”板子时仍会正常显示，预女猎白混的概率设置也仍然只在开局时决定本局是否隐藏为黑死病。
 
@@ -17244,7 +17247,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=223;  /* 223：准备页黑死病状态残留 */
+const GUIDE_VER=224;  /* 224：黑死病夜死遗言 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -47757,8 +47760,14 @@ async function wwRunPendingGunRoom(p,deaths){
 }
 /* 不改状态地看一眼：这一下会不会直接把游戏判完（用来决定还要不要留遗言） */
 function wwWillOver(){
-  var w=V.ww,alive=wwAlive(),wl=alive.filter(wwIsWolf).length,good=alive.length-wl;
-  var villagers=alive.filter(function(p){return p.role==='villager'}).length;
+  var w=V.ww,alive=wwAlive();
+  if(w&&w.blackDeath){
+    var bdVillagers=alive.filter(function(p){return p.role==='villager'||p.role==='halfbreed'}).length;
+    var bdGods=alive.filter(function(p){return ['seer','witch','hunter','idiot'].indexOf(String(p.role||''))>=0}).length;
+    return !alive.length||alive.length===2||bdVillagers===0||bdGods===0;
+  }
+  var wl=alive.filter(wwIsWolf).length,good=alive.length-wl;
+  var villagers=alive.filter(function(p){return p.role==='villager'||p.role==='halfbreed'}).length;
   var gods=Math.max(0,good-villagers);
   return (!alive.length)||(wl===0)||(w.count===12&&(villagers===0||gods===0))||(w.count!==12&&wl>=good);
 }
