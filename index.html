@@ -14992,7 +14992,7 @@ async function backupPayload(){
     gameRec:load('wh_gamerec',[]),
     /* 狼人杀生涯统计与角色成就；收藏状态随 gameRec 一起保存 */
     wwCareer:load('wh_wwcareer',null),
-    wwRank:load(LS_WWRANK,null),
+    wwRank:load('wh_wwrank',null),
     /* 【新增】「心愿小铺」的进度（贝壳 / 任务 / 礼物墙）；老备份里没有这个字段，导入时会跳过 */
     shop:load('wh_shop',null),
     /* 看图文字缓存：换模型后同一张图不需要重新识图 */
@@ -15143,7 +15143,7 @@ function importBackupExtraData(d){
   /* 【新增】「谁是卧底」的对局记录（含赛后聊天）。老备份里没有这个字段，就不动本机现有的。 */
   if(Array.isArray(d.gameRec))save('wh_gamerec',d.gameRec);
   if(d.wwCareer&&typeof d.wwCareer==='object')save('wh_wwcareer',d.wwCareer);
-  if(d.wwRank&&typeof d.wwRank==='object')save(LS_WWRANK,d.wwRank);
+  if(d.wwRank&&typeof d.wwRank==='object')save('wh_wwrank',d.wwRank);
   /* 【新增】「心愿小铺」的进度。老备份里没有这个字段，就不动本机现有的。 */
   if(d.shop&&typeof d.shop==='object')save('wh_shop',d.shop);
   if(d.visionCache&&typeof d.visionCache==='object')save('wh_visioncache',d.visionCache);
@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-11 · 备份导出的排位数据】
+狼人杀修复了导出备份时提示“LS_WWRANK is not defined”的问题。通用备份代码现在直接读写固定存储键“wh_wwrank”，不再跨脚本引用狼人杀局部变量；手动导出、自动备份和包含排位积分与排行榜数据的备份导入都会恢复正常。已有排位数据不需要迁移，也不会因为这次修复被删除或重置。
+
 【最近更新 · 2026-12-11 · 混血儿规则与逻辑质量】
 狼人杀正式规则中，混血儿没有必须上警、必须跳预或必须给榜样发金水的强制要求，玩家可以自己决定伪装和公开时机。为了让隐藏黑死病局不因单边预过早暴露，App 的 AI 混血儿仍会默认第一天主动上警并暂时跳预，但这只是 AI 行为策略，不是正式规则，AI 不能再用“没上警、没跳预、没给榜样金水”判断真人混血儿声明真假。判断逻辑也补清了：单次口误不能单独判狼，但“逻辑差不是狼证”不等于逻辑差可以自动免票；两名身份未知、公开身份面接近、没有更硬证据又必须票走一个时，逻辑更差、错误更多、前后更不一致、修正更少的一方身份更低，投逻辑更差者是合理判断。好人不能因为一句“逻辑差不一定是狼”就把实际发言和票向责任全部洗掉。
 
@@ -17256,7 +17259,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=227;  /* 227：混血儿规则与逻辑质量 */
+const GUIDE_VER=228;  /* 228：备份导出的排位数据 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
