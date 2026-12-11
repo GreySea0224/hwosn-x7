@@ -6782,7 +6782,7 @@ function gameRecordStoreSafe(){
 }
 function gameRecordResultLine(r){
   if(!r)return '';
-  if(r.game==='ww')return r.winner==='good'?'好人获胜':(r.winner==='wolf'?'狼人获胜':(r.endText?'平局':'已结束'));
+  if(r.game==='ww')return wwWinnerLabel(r.winner)||(r.endText?'已结束':'已结束');
   if(r.game==='spy')return r.winner==='good'?'平民获胜':'卧底获胜';
   if(r.game==='turtle')return r.solved?'猜出来了':'看了答案';
   if(r.game==='murder')return r.solved?'抓到真凶了':'没抓到真凶';
@@ -6817,7 +6817,7 @@ function rememberGameSeen(cid,id,title,gameAt){
 }
 /* 狼人杀名称表在后面的游戏脚本里才初始化；这里必须安全读取，不能让角色日常因战绩摘要而报错。 */
 function wwRoleLabel(role){
-  const fallback={wolf:'狼人',wolfbeauty:'狼美人',awakenedwolfbeauty:'觉醒狼美人',wolfking:'白狼王',wolfkingdeath:'狼王',scarletwolfking:'猩红狼王',mechanicwolf:'机械狼',maskwolf:'假面',villager:'村民',seer:'预言家',medium:'通灵师',witch:'女巫',beehunter:'蜂之狂猎',hunter:'猎人',guard:'守卫',awakenedguard:'觉醒守卫',idiot:'白痴',dancer:'舞者',knight:'骑士',awakenedknight:'觉醒骑士',gravekeeper:'守墓人',gargoyle:'石像鬼',nightmare:'梦魇'};
+  const fallback={wolf:'狼人',wolfbeauty:'狼美人',awakenedwolfbeauty:'觉醒狼美人',wolfking:'白狼王',wolfkingdeath:'狼王',scarletwolfking:'猩红狼王',mechanicwolf:'机械狼',maskwolf:'假面',villager:'村民',halfbreed:'混血儿',seer:'预言家',medium:'通灵师',witch:'女巫',beehunter:'蜂之狂猎',hunter:'猎人',guard:'守卫',awakenedguard:'觉醒守卫',idiot:'白痴',dancer:'舞者',knight:'骑士',awakenedknight:'觉醒骑士',gravekeeper:'守墓人',gargoyle:'石像鬼',nightmare:'梦魇'};
   try{
     const map=window.WW_ROLE_NAME;
     if(map&&map[role])return String(map[role]);
@@ -16716,10 +16716,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-  最后更新：2026-12-10 */
+  最后更新：2026-12-11 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-11 · 预女猎白混与黑死病】
+狼人杀新增「预女猎白混」和「黑死病」板子。预女猎白混是预言家、女巫、猎人、白痴、混血儿、3村民、4狼；混血儿首夜选一个榜样，不知道阵营，榜样是狼就与狼同胜、是好人就与好人同胜，不能刀人，屠民时算平民，常见打法是跳预言家并给榜样发金水，但是否跳看局势。黑死病实际是7村民、5神、没有狼，隐藏AI法官每夜制造可被女巫救药的狼刀，屠民或屠神都可使法官胜利。公开规则仍显示预女猎白混和黑死病说明，不会直接告诉玩家本局实际是哪一种。准备页可选择直接黑死病，或给预女猎白混设置黑死病出现概率，默认10%。公开发言准确说出“黑死病”三个字就是指控：真黑死病局所有玩家胜利，首提者+20排位分、其余玩家+15；普通局错误指控同一人每局最多扣5分。法官胜利时玩家不扣排位分。AI除非准备指控，不能随口说这三个字。混血儿的榜样、胜利、屠民和伪装规则所有AI都能看到。
 
 【最近更新 · 2026-12-10 · 毒口、原话检索与翻牌来源】
 狼人杀通灵师/预言家夜里选验时会读取刚刚结束的白天，公开毒口、条件毒口和建议毒口都会提示；目标已被女巫点名要毒、进入主票或公开定狼时，验她的信息价值很低，不能因为狼面高就浪费一验。局内原话核对升级为可连续调用的只读检索工具：可以按短语、天数和座位查，最多三次；座位写错时也会返回其他玩家的相似原话和最早来源，避免把复述者误认成首提者。大多数身份出局、被票、夜死、被毒或被枪都不会翻牌；程序会按本局实际存在的骑士决斗、白痴、狼美人、自爆等来源列出翻牌可能，没有真实翻牌事件时不能说“X已翻狼/翻过牌”，也不要用“如果X翻狼”当口癖。
@@ -17232,7 +17235,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=219;  /* 219：毒口、原话检索与翻牌来源 */
+const GUIDE_VER=220;  /* 220：预女猎白混与黑死病 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -25648,7 +25651,7 @@ var INVITE_GAME_TOOL={type:'function',function:{
   parameters:{type:'object',properties:{
     game:{type:'string',description:'要玩的游戏。现在只能填「狼人杀」'},
     count:{type:'integer',description:'总人数（含她），可以填 6~12。人少结束快：6~8 人一局很快，9~12 人更热闹'},
-    board:{type:'string',enum:['std','wolfking','wolfkingguard','knightking','wolfbeautyknight','awakenedknight','gravegargoyle','nightmareguard','mechanicmedium','maskdancer','scarletbee'],description:'只有 12 人局才需要：std＝预女猎白（默认），wolfking＝守卫白狼王，wolfkingguard＝狼王守卫，knightking＝骑士白狼王，wolfbeautyknight＝狼美人骑士，awakenedknight＝觉醒骑士，gravegargoyle＝守墓人石像鬼，nightmareguard＝梦魇守卫，mechanicmedium＝机械狼通灵师，maskdancer＝舞者假面，scarletbee＝猩红蜂舞'}
+    board:{type:'string',enum:['std','hun','blackdeath','wolfking','wolfkingguard','knightking','wolfbeautyknight','awakenedknight','gravegargoyle','nightmareguard','mechanicmedium','maskdancer','scarletbee'],description:'只有 12 人局才需要：std＝预女猎白（默认），hun＝预女猎白混，blackdeath＝黑死病，wolfking＝守卫白狼王，wolfkingguard＝狼王守卫，knightking＝骑士白狼王，wolfbeautyknight＝狼美人骑士，awakenedknight＝觉醒骑士，gravegargoyle＝守墓人石像鬼，nightmareguard＝梦魇守卫，mechanicmedium＝机械狼通灵师，maskdancer＝舞者假面，scarletbee＝猩红蜂舞'}
   },required:['game']}
 }};
 window.INVITE_GAME_TOOL=INVITE_GAME_TOOL;   /* 挂到全局：toolsFor 要用 */
@@ -30892,7 +30895,7 @@ var V={view:'hall',ocean:{busy:false},cids:[],mem:{},wordMode:'rand',w1:'',w2:''
     /* 【新】警长（上警）：8 人及以上默认开，可在开局设置里关掉 */
     sheriff:true,sheriffUid:null,badgeGone:false,sheriffDone:false,policeUp:[],policeOrder:[],policeVote:{},
     policeAll:[],upSpoke:{},electing:false,pendingDeaths:null,speechStart:'',speechDir:1,
-    board:'std',guardLast:'',lastExile:null,nightmareMetWolves:false,nightmareLast:'',charmTarget:'',charmWinPending:false,kingBoom:false,kingNote:'',dayOver:0,
+    board:'std',blackDeath:false,blackDeathRate:10,blackDeathJudgeTarget:null,blackDeathJudgeLog:[],blackDeathAccusations:[],blackDeathWinner:'',guardLast:'',lastExile:null,nightmareMetWolves:false,nightmareLast:'',charmTarget:'',charmWinPending:false,kingBoom:false,kingNote:'',dayOver:0,
     danceEntered:{},maskLast:'',maskHistory:[],scarletMarks:[],scarletMarkHistory:[],beeLost:false,beeLostDay:0,beeLossAnnounced:false,beeLog:[],
     knightUsed:false,knightAsk:null,knightSelected:'',knightPending:false,inPK:false,dualSeerClaims:false,
     awakenedKnightUsed:false,awakenedKnightDueled:{},awakenedKnightDead:{},awakenedKnightPending:false,awakenedKnightPendingDeaths:[],awakenedKnightInterrupt:false,awakenedKnightBatch:[],
@@ -31433,7 +31436,28 @@ function wwRankParseJudge(txt,players,winner){
   return {win:winOrder,lose:loseOrder,mvp:mvp&&mvpWin?mvp:(winOrder[0]||null)};
 }
 function wwRankBuildMatch(rec,txt){
-  if(!rec||(rec.winner!=='good'&&rec.winner!=='wolf')||!(rec.players||[]).length)return null;
+  if(!rec||!(rec.players||[]).length)return null;
+  if(rec.blackDeath){
+    var bdId=String(rec.matchId||rec.id||'');
+    if(rec.blackDeathWinner==='judge'||rec.winner==='judge')
+      return {v:1,matchKind:'blackdeathJudge',matchId:bdId,recordId:String(rec.id||''),at:Date.now(),win:[],lose:[],awards:[]};
+    var accuse=(rec.blackDeathAccusations||[])[0]||null;
+    var firstUid=accuse&&accuse.uid?accuse.uid:'';
+    var bdAwards=[],bdSeen={},rank=1;
+    (rec.players||[]).forEach(function(p){
+      if(!p||bdSeen[p.uid])return;bdSeen[p.uid]=1;
+      var first=firstUid&&p.uid===firstUid;
+      bdAwards.push({key:wwRankPlayerKey(p),kind:wwRankPlayerKind(wwRankPlayerKey(p),p),name:String(p.name||'玩家'),emoji:String(p.emoji||''),
+        role:String(p.role||''),win:true,groupRank:first?1:rank,delta:first?20:15,blackDeathFirst:!!first});
+      if(!first)rank++;
+    });
+    if(bdAwards.length){
+      bdAwards=bdAwards.sort(function(a,b){return (a.blackDeathFirst?0:1)-(b.blackDeathFirst?0:1)});
+      bdAwards.forEach(function(a,i){a.groupRank=i+1});
+    }
+    return {v:1,matchKind:'blackdeathPlayers',matchId:bdId,recordId:String(rec.id||''),at:Date.now(),win:[],lose:[],awards:bdAwards};
+  }
+  if(rec.winner!=='good'&&rec.winner!=='wolf')return null;
   var parsed=wwRankParseJudge(txt,rec.players,rec.winner);
   if(!parsed)return null;
   var awards=[];
@@ -31445,9 +31469,19 @@ function wwRankBuildMatch(rec,txt){
     });
   }
   add(parsed.win,true);add(parsed.lose,false);
+  var falseSeen={};
+  (rec.blackDeathAccusations||[]).forEach(function(x){
+    if(!x||!x.uid||falseSeen[x.uid])return;falseSeen[x.uid]=1;
+    var p=wwPlayerByUidTarget({players:rec.players||[]},Number(x.seq))||null;
+    if(!p)p=(rec.players||[]).filter(function(q){return q&&q.uid===x.uid})[0]||null;
+    if(!p)return;
+    var key=wwRankPlayerKey(p);
+    awards.push({key:key,kind:wwRankPlayerKind(key,p),name:String(p.name||'玩家'),emoji:String(p.emoji||''),
+      role:String(p.role||''),win:false,groupRank:0,delta:-5,penalty:true,label:'错误指控黑死病'});
+  });
   return {v:1,matchId:String(rec.matchId||rec.id||''),recordId:String(rec.id||''),at:Date.now(),
     win:parsed.win.map(function(p){return Number(p.seq)||0}),lose:parsed.lose.map(function(p){return Number(p.seq)||0}),
-    awards:awards};
+    awards:awards,blackDeath:false};
 }
 function wwRankApplyRecord(rec,txt){
   if(!rec||rec.game!=='ww')return null;
@@ -31465,15 +31499,19 @@ function wwRankApplyRecord(rec,txt){
     old.awards.forEach(function(a){
       var x=s.players[a.key];if(!x)return;
       x.points=(Number(x.points)||0)-(Number(a.delta)||0);
-      x.games=Math.max(0,(Number(x.games)||0)-1);
-      if(a.win)x.wins=Math.max(0,(Number(x.wins)||0)-1);
+      if(!a.penalty){
+        x.games=Math.max(0,(Number(x.games)||0)-1);
+        if(a.win)x.wins=Math.max(0,(Number(x.wins)||0)-1);
+      }
     });
   }
   next.awards.forEach(function(a){
     var x=player(a.key,a.name,a.kind,a.emoji);
     x.points=(Number(x.points)||0)+(Number(a.delta)||0);
-    x.games=(Number(x.games)||0)+1;
-    if(a.win)x.wins=(Number(x.wins)||0)+1;
+    if(!a.penalty){
+      x.games=(Number(x.games)||0)+1;
+      if(a.win)x.wins=(Number(x.wins)||0)+1;
+    }
     x.updatedAt=Date.now();
   });
   Object.keys(s.players).forEach(function(k){
@@ -31491,7 +31529,8 @@ function wwRankApplyRecord(rec,txt){
 }
 function wwRankApplyLive(w,txt){
   if(!w)return null;
-  var rec={id:w.recId||'',matchId:w.matchId||'',game:'ww',players:w.players||[],winner:w.winner||'',endText:w.endText||''};
+  var rec={id:w.recId||'',matchId:w.matchId||'',game:'ww',players:w.players||[],winner:w.winner||'',endText:w.endText||'',
+    blackDeath:!!w.blackDeath,blackDeathWinner:w.blackDeathWinner||'',blackDeathAccusations:(w.blackDeathAccusations||[]).slice()};
   var rank=wwRankApplyRecord(rec,txt);
   if(rank)w.rank=rank;
   return rank;
@@ -31530,8 +31569,10 @@ function wwCareerBoardKey(rec){
   if(n&&n!==12)return 'n'+n;
   var board=String(rec&&rec.board||'');
   if(board==='wolfking'||board==='wolfkingguard'||board==='knightking'||board==='wolfbeautyknight'||board==='awakenedknight'||
-     board==='gravegargoyle'||board==='nightmareguard'||board==='mechanicmedium'||board==='maskdancer'||board==='scarletbee'||board==='std')return board;
+     board==='gravegargoyle'||board==='nightmareguard'||board==='mechanicmedium'||board==='maskdancer'||board==='scarletbee'||
+     board==='hun'||board==='blackdeath'||board==='std')return board;
   var roles={};(rec&&rec.players||[]).forEach(function(p){if(p&&p.role)roles[p.role]=1});
+  if(roles.halfbreed)return 'hun';
   if(roles.scarletwolfking||roles.beehunter)return 'scarletbee';
   if(roles.dancer||roles.maskwolf)return 'maskdancer';
   if(roles.mechanicwolf||roles.medium)return 'mechanicmedium';
@@ -31662,7 +31703,7 @@ function recTitle(r){
   if(r&&r.game==='ww'){
     /* 【新】AI 裁判给这局取过名字，就直接用它当标题；老记录没名字，还按原来那样写 */
     if(r.title)return String(r.title);
-    return '狼人杀 · '+(r.winner==='good'?'好人获胜':(r.winner==='wolf'?'狼人获胜':((!r.endText)?'没打完':'平局')));
+    return '狼人杀 · '+(r.winner?wwWinnerLabel(r.winner):((!r.endText)?'没打完':'平局'));
   }
   var n=(r&&r.players&&r.players.length)||0;
   return '谁是卧底 · '+n+' 人 · '+((r&&r.winner==='good')?'平民获胜':'卧底获胜');
@@ -31730,6 +31771,8 @@ function recBadge(r){
        现在就写结果（狼人获胜 / 好人获胜）就行 —— 旁观这件事看右边那行字就知道了。 */
     if(r.winner==='good')return {cls:'win',text:'好人获胜'};
     if(r.winner==='wolf')return {cls:'lose',text:'狼人获胜'};
+    if(r.winner==='players')return {cls:'win',text:'所有玩家获胜'};
+    if(r.winner==='judge')return {cls:'lose',text:'黑死病法官获胜'};
     if(!r.winner&&!r.endText)return {cls:'plain',text:'没打完'};   /* 中途退出的：不是平局，是还能接着玩 */
     return {cls:'plain',text:'平局'};
   }
@@ -31750,6 +31793,8 @@ function recUserWonWW(r){
   var me=null;
   ((r&&r.players)||[]).forEach(function(p){if(p&&p.isUser)me=p});
   if(!me||!me.role)return null;
+  if(r.winner==='players')return true;
+  if(r.winner==='judge')return false;
   if(r.winner!=='good'&&r.winner!=='wolf')return null;
   return (me.role==='wolf'||me.role==='wolfbeauty'||me.role==='awakenedwolfbeauty'||me.role==='wolfking'||me.role==='wolfkingdeath'||me.role==='scarletwolfking'||me.role==='mechanicwolf'||me.role==='maskwolf'||me.role==='gargoyle'||me.role==='nightmare')?(r.winner==='wolf'):(r.winner==='good');
 }
@@ -34928,7 +34973,7 @@ function wwUiIcon(kind){
   return '<span class="ww-ui-ic" aria-hidden="true"><svg viewBox="0 0 24 24">'+(p[kind]||p.villager)+'</svg></span>';
 }
 var WW_UI_EMOJI={'🌙':'moon','🌑':'moon','☀️':'sun','☀':'sun','🏁':'flag','👀':'eye','🗳️':'ballot','🗳':'ballot','🙇':'retreat','👮':'sheriff','💥':'boom','⚔':'knight','🔮':'seer','🧪':'witch','🔫':'hunter','🐺':'wolf','🔪':'wolf','🛡️':'guard','🛡':'guard','👑':'wolfking','👤':'villager','🃏':'idiot','⚰️':'book','🗿':'wolf','😈':'wolf','🏆':'trophy','👉':'pointer','📖':'book','📋':'copy','🔁':'refresh','🧠':'scan','💬':'chat','🧑‍⚖️':'judge','👍':'thumb','😅':'alert','🪙':'coin'};
-var WW_ROLE_ICON={wolf:'wolf',wolfbeauty:'wolfking',awakenedwolfbeauty:'wolfking',wolfking:'wolfking',wolfkingdeath:'wolfking',scarletwolfking:'wolfking',mechanicwolf:'wolfking',maskwolf:'mask',villager:'villager',seer:'seer',medium:'seer',witch:'witch',beehunter:'hunter',hunter:'hunter',guard:'guard',awakenedguard:'guard',idiot:'idiot',dancer:'dancer',knight:'knight',awakenedknight:'knight',gravekeeper:'book',gargoyle:'wolf',nightmare:'wolf'};
+var WW_ROLE_ICON={wolf:'wolf',wolfbeauty:'wolfking',awakenedwolfbeauty:'wolfking',wolfking:'wolfking',wolfkingdeath:'wolfking',scarletwolfking:'wolfking',mechanicwolf:'wolfking',maskwolf:'mask',villager:'villager',halfbreed:'villager',seer:'seer',medium:'seer',witch:'witch',beehunter:'hunter',hunter:'hunter',guard:'guard',awakenedguard:'guard',idiot:'idiot',dancer:'dancer',knight:'knight',awakenedknight:'knight',gravekeeper:'book',gargoyle:'wolf',nightmare:'wolf'};
 function wwRoleIcon(role){return wwUiIcon(WW_ROLE_ICON[role]||'villager')}
 function wwCleanSystemText(t){
   return String(t==null?'':t).replace(/[ \t]+$/gm,'').replace(/。+(?=\n|$)/g,'').trim();
@@ -34960,9 +35005,9 @@ var WW_IC_CLAW='<svg viewBox="0 0 24 24">'+
  '<circle cx="14.1" cy="20" r="1.15"/><circle cx="18.9" cy="17.4" r="0.85"/><circle cx="15.9" cy="22.2" r="0.6"/>'+
  '</svg>';
 var WW_IC_HIT='<svg viewBox="0 0 24 24"><path d="M12 2.6l2.2 5.6 5.9-1.4-4.1 4.4 4.1 4.4-5.9-1.4L12 21.4l-2.2-5.8-5.9 1.4 4.1-4.4-4.1-4.4 5.9 1.4z"/></svg>';
-var WW_ROLE_NAME=Object.freeze({wolf:'狼人',wolfbeauty:'狼美人',awakenedwolfbeauty:'觉醒狼美人',wolfking:'白狼王',wolfkingdeath:'狼王',scarletwolfking:'猩红狼王',mechanicwolf:'机械狼',maskwolf:'假面',villager:'村民',seer:'预言家',medium:'通灵师',witch:'女巫',beehunter:'蜂之狂猎',hunter:'猎人',guard:'守卫',awakenedguard:'觉醒守卫',idiot:'白痴',dancer:'舞者',knight:'骑士',awakenedknight:'觉醒骑士',gravekeeper:'守墓人',gargoyle:'石像鬼',nightmare:'梦魇'});
+var WW_ROLE_NAME=Object.freeze({wolf:'狼人',wolfbeauty:'狼美人',awakenedwolfbeauty:'觉醒狼美人',wolfking:'白狼王',wolfkingdeath:'狼王',scarletwolfking:'猩红狼王',mechanicwolf:'机械狼',maskwolf:'假面',villager:'村民',halfbreed:'混血儿',seer:'预言家',medium:'通灵师',witch:'女巫',beehunter:'蜂之狂猎',hunter:'猎人',guard:'守卫',awakenedguard:'觉醒守卫',idiot:'白痴',dancer:'舞者',knight:'骑士',awakenedknight:'觉醒骑士',gravekeeper:'守墓人',gargoyle:'石像鬼',nightmare:'梦魇'});
 window.WW_ROLE_NAME=WW_ROLE_NAME;
-var WW_ROLE_EMOJI={wolf:'🐺',wolfbeauty:'🌹',awakenedwolfbeauty:'🥀',wolfking:'👑',wolfkingdeath:'🐺',scarletwolfking:'🩸',mechanicwolf:'⚙️',maskwolf:'🎭',villager:'👤',seer:'🔮',medium:'👁️',witch:'🧪',beehunter:'🐝',hunter:'🔫',guard:'🛡️',awakenedguard:'🔆',idiot:'🃏',dancer:'💃',knight:'⚔️',awakenedknight:'🗡️',gravekeeper:'⚰️',gargoyle:'🗿',nightmare:'😈'};
+var WW_ROLE_EMOJI={wolf:'🐺',wolfbeauty:'🌹',awakenedwolfbeauty:'🥀',wolfking:'👑',wolfkingdeath:'🐺',scarletwolfking:'🩸',mechanicwolf:'⚙️',maskwolf:'🎭',villager:'👤',halfbreed:'🧬',seer:'🔮',medium:'👁️',witch:'🧪',beehunter:'🐝',hunter:'🔫',guard:'🛡️',awakenedguard:'🔆',idiot:'🃏',dancer:'💃',knight:'⚔️',awakenedknight:'🗡️',gravekeeper:'⚰️',gargoyle:'🗿',nightmare:'😈'};
 var WW_WOLF_JOB_NAME={jump:'悍跳狼',charge:'冲锋狼',hook:'倒钩狼',deep:'深水狼'};
 var WW_WOLF_JOB_HELP={
   jump:'悍跳是狼队首日的默认任务，不是一看到真验人位先开口就能自动放弃的标签。正常情况下必须明确自称预言家/通灵师并把力度给足：不要只发“好人、民及民以上”这种宽到没有压力的结果，可以优先给警下或外置位发金水或查杀来试探反应；具体表面身份只在通灵师板允许，预言家板只能报金水/查杀，不能把村民、女巫、守卫、猎人等具体职业包装成验人结果。每个夜晚只能报一个查验，首验理由不能用上警、发言等白天信息。发错后不要当场崩掉，要继续用目标是否否认、谁急着接话、谁替她解释来施压。只有已经确认另一名狼队友占住跳预位、现场出现可信的机械狼身份线并开始给队友发神职衣服，或能指出强跳会立刻让狼队崩盘的具体事实时，才可以改普通上警或退水；不能只因为真验人位说得完整、自己怕被比较就放弃分工。配合机械狼优先于保住自己的悍跳分工。仍与真预/真通灵对跳时，主战场就是她：不要为了演得像而反射性编一个“查杀对跳者”的查验结果，但在公开站边和归票上必须直接把不退水的对跳者打进狼坑，不能无理由另开外置位抗推或分流票。下一夜验人计划应优先查外置位，不要浪费在已经起跳且不退水的对跳者身上；如果原计划在她起跳前已经定下，下一次发言应明确取消并改验外置位。若自己被票出且没有正式退水、也没有转接新身份，遗言才需要继续维持旧假身份，不能无故改口认假。编验人必须遵守真实时间线。',
@@ -34988,7 +35033,7 @@ var WW_WOLF_JOB_VOTE={
   hook:'按当前倒钩打法独立投：常规/阴阳可在关键时刻票好人，必要时票暴露队友，别公开保狼。',
   deep:'优先藏身份，跟随可信公共逻辑投票，不无脑救队友。每轮至少给出明确票向和一条独立理由；队友被冲时必须做一次有效回应或反打，不能整轮只表态。'
 };
-var WW_PICKS=[['random','随机'],['villager','村民'],['seer','预言家'],['medium','通灵师'],['witch','女巫'],['beehunter','蜂之狂猎'],['hunter','猎人'],['knight','骑士'],['awakenedknight','觉醒骑士'],['guard','守卫'],['awakenedguard','觉醒守卫'],['gravekeeper','守墓人'],['idiot','白痴'],['dancer','舞者'],['wolfbeauty','狼美人'],['awakenedwolfbeauty','觉醒狼美人'],['wolfking','白狼王'],['wolfkingdeath','狼王'],['scarletwolfking','猩红狼王'],['mechanicwolf','机械狼'],['maskwolf','假面'],['gargoyle','石像鬼'],['nightmare','梦魇'],['wolf','狼人']];
+var WW_PICKS=[['random','随机'],['villager','村民'],['seer','预言家'],['medium','通灵师'],['witch','女巫'],['beehunter','蜂之狂猎'],['hunter','猎人'],['knight','骑士'],['awakenedknight','觉醒骑士'],['guard','守卫'],['awakenedguard','觉醒守卫'],['gravekeeper','守墓人'],['idiot','白痴'],['dancer','舞者'],['halfbreed','混血儿'],['wolfbeauty','狼美人'],['awakenedwolfbeauty','觉醒狼美人'],['wolfking','白狼王'],['wolfkingdeath','狼王'],['scarletwolfking','猩红狼王'],['mechanicwolf','机械狼'],['maskwolf','假面'],['gargoyle','石像鬼'],['nightmare','梦魇'],['wolf','狼人']];
 /* NPC：每个都有短人设、只读自己的一条，不读任何角色记忆，用来凑人数又保留明显口吻差异。 */
 var WW_NPC_NAMES=['摸鱼选手','深夜不睡','柠檬不酸','干饭第一名','键盘侠阿伟','路过的风景','香菜退散','开麦就困','打工人小张','月亮不睡','一杯冰美式','网不太好'];
 var WW_NPC_FACES=['🐟','🦉','🍋','🍜','🎧','🌿','🥬','🐧','☕','🌙','🧋','📶'];
@@ -36765,7 +36810,10 @@ function wwGodNightHTML(){
       return '<div>'+esc(wwRecLine(x))+'</div>';
     }).join(''):'<div>第一夜还没开始行动。</div>')+'</div></details>';
 }
-function wwBoardSafe(bd){return (bd==='wolfking'||bd==='wolfkingguard'||bd==='knightking'||bd==='wolfbeautyknight'||bd==='awakenedknight'||bd==='gravegargoyle'||bd==='nightmareguard'||bd==='mechanicmedium'||bd==='maskdancer'||bd==='scarletbee')?bd:'std'}
+function wwBoardSafe(bd){return (bd==='wolfking'||bd==='wolfkingguard'||bd==='knightking'||bd==='wolfbeautyknight'||bd==='awakenedknight'||bd==='gravegargoyle'||bd==='nightmareguard'||bd==='mechanicmedium'||bd==='maskdancer'||bd==='scarletbee'||bd==='hun'||bd==='blackdeath')?bd:'std'}
+function wwWinnerLabel(winner){
+  return winner==='good'?'好人获胜':(winner==='wolf'?'狼人获胜':(winner==='players'?'所有玩家获胜':(winner==='judge'?'黑死病法官获胜':'平局')));
+}
 function wwBoardLabel(bd){
   return bd==='wolfkingguard'?'狼王守卫':
     bd==='knightking'?'骑士白狼王':
@@ -36776,11 +36824,16 @@ function wwBoardLabel(bd){
     bd==='nightmareguard'?'梦魇守卫':
     bd==='mechanicmedium'?'机械狼通灵师':
     bd==='maskdancer'?'舞者假面':
-    bd==='scarletbee'?'猩红蜂舞':'预女猎白';
+    bd==='scarletbee'?'猩红蜂舞':
+    bd==='hun'?'预女猎白混':
+    bd==='blackdeath'?'黑死病':'预女猎白';
 }
 function wwBoard(n,state){
   if(n===12){
-    var bd=((state||V.ww)&&(state||V.ww).board)||'std';
+    var sw=state||V.ww||{},bd=sw.board||'std';
+    if(sw.blackDeath)return {wolf:0,villager:7,seer:1,witch:1,hunter:1,idiot:1,halfbreed:1};
+    if(bd==='blackdeath')return {wolf:0,villager:7,seer:1,witch:1,hunter:1,idiot:1,halfbreed:1};
+    if(bd==='hun')return {wolf:4,villager:3,seer:1,witch:1,hunter:1,idiot:1,halfbreed:1};
     if(bd==='wolfking')return {wolf:3,wolfking:1,villager:4,seer:1,witch:1,hunter:1,guard:1};
     if(bd==='wolfkingguard')return {wolf:3,wolfkingdeath:1,villager:4,seer:1,witch:1,hunter:1,guard:1};
     if(bd==='knightking')return {wolf:3,wolfking:1,villager:4,seer:1,witch:1,hunter:1,knight:1};
@@ -36797,6 +36850,13 @@ function wwBoard(n,state){
   if(n===9)return {wolf:3,villager:3,seer:1,witch:1,hunter:1};
   if(n===7)return {wolf:2,villager:3,seer:1,witch:1,hunter:0};
   return {wolf:2,villager:2,seer:1,witch:1,hunter:0};
+}
+function wwPublicBoard(w){
+  w=w||V.ww||{};
+  if(Number(w.count)!==12)return wwBoard(w.count,w);
+  if(w.board==='hun'||w.board==='blackdeath'||w.blackDeath)
+    return {wolf:4,villager:3,seer:1,witch:1,hunter:1,idiot:1,halfbreed:1};
+  return wwBoard(12,w);
 }
 function wwBoardHasGuard(w){
   var b=wwBoard(w&&w.count,w);
@@ -36824,7 +36884,7 @@ function wwNormalizeIdentityRole(role,w){
   return role;
 }
 function wwBoardRoleKeys(w){
-  var b=wwBoard(w&&w.count,w),order=['wolf','wolfbeauty','awakenedwolfbeauty','wolfking','wolfkingdeath','scarletwolfking','mechanicwolf','maskwolf','gargoyle','nightmare','seer','medium','witch','beehunter','guard','awakenedguard','hunter','gravekeeper','knight','awakenedknight','idiot','dancer','villager'];
+  var b=wwPublicBoard(w),order=['wolf','wolfbeauty','awakenedwolfbeauty','wolfking','wolfkingdeath','scarletwolfking','mechanicwolf','maskwolf','gargoyle','nightmare','seer','medium','witch','beehunter','guard','awakenedguard','hunter','gravekeeper','knight','awakenedknight','idiot','dancer','halfbreed','villager'];
   return order.filter(function(k){return Number(b[k])>0});
 }
 function wwBoardRoleNames(w){
@@ -36832,14 +36892,14 @@ function wwBoardRoleNames(w){
 }
 function wwRoleList(n){
   var b=wwBoard(n),out=[];
-  ['wolf','wolfbeauty','awakenedwolfbeauty','wolfking','wolfkingdeath','scarletwolfking','mechanicwolf','maskwolf','gargoyle','nightmare','seer','medium','witch','beehunter','guard','awakenedguard','hunter','gravekeeper','idiot','dancer','knight','awakenedknight','villager'].forEach(function(k){
+  ['wolf','wolfbeauty','awakenedwolfbeauty','wolfking','wolfkingdeath','scarletwolfking','mechanicwolf','maskwolf','gargoyle','nightmare','seer','medium','witch','beehunter','guard','awakenedguard','hunter','gravekeeper','idiot','dancer','knight','awakenedknight','halfbreed','villager'].forEach(function(k){
     for(var i=0;i<(b[k]||0);i++)out.push(k);
   });
   return out;
 }
 /* 给 AI 看的「这一局的板子」：只报开局的配置总数，不报场上现在还剩几个狼/几个神（那样等于开挂） */
 function wwBoardLine(){
-  var w=V.ww,b=wwBoard(w.count),a=(b.wolf?['狼人 '+b.wolf+' 个']:[]);
+  var w=V.ww,b=wwPublicBoard(w),a=(b.wolf?['狼人 '+b.wolf+' 个']:[]);
   if(b.wolfbeauty)a.push('狼美人 '+b.wolfbeauty+' 个');
   if(b.awakenedwolfbeauty)a.push('觉醒狼美人 '+b.awakenedwolfbeauty+' 个');
   if(b.wolfking)a.push('白狼王 '+b.wolfking+' 个');
@@ -36861,6 +36921,7 @@ function wwBoardLine(){
   if(b.awakenedknight)a.push('觉醒骑士 '+b.awakenedknight+' 个');
   if(b.idiot)a.push('白痴 '+b.idiot+' 个');
   if(b.dancer)a.push('舞者 '+b.dancer+' 个');
+  if(b.halfbreed)a.push('混血儿 '+b.halfbreed+' 个');
   a.push('普通村民 '+b.villager+' 个');
   return '【公开板子】'+w.count+' 人：'+a.join('、')+'。只知道开局配置，不知道当前还剩几个狼或神，别凭空报。'+
     (w.count===12?'12 人局按屠边判胜负：狼人杀光全部村民或全部神职即胜。':'')+
@@ -36879,7 +36940,13 @@ function wwBoardLine(){
     (b.medium?('（通灵师每晚查验一名存活玩家的具体身份；学过身份的机械狼会显示它学到的身份，没学过则显示机械狼。第一次公开或尚无更具体对手查验时，可报确切身份，也可只报“好人身份/神职金水/民及民以上金水”；第一次没有报具体神职不代表查验为假。对手已报更具体身份后，下一次仍拒绝确切回应会成为强烈狼点；目标死亡后继续藏身份的收益更低。但真通灵师验到另一个通灵师时，对方只可能是机械通灵师，必须直接报查杀。）'):'')+
     (b.gravekeeper?('（守墓人每晚查验上一白天被投票放逐者是好人还是狼人；第一夜和无人被放逐时没有结果。）'):'')+
     (b.gargoyle?('（石像鬼属于狼人阵营，但不与普通狼互认、不参加狼刀；每晚查验一名存活玩家的具体身份，普通狼全灭后接刀。）'):'')+
-    (b.nightmare?('（梦魇属于狼人阵营。每晚最先单独恐惧一人，使其当夜技能失效，不能连续两晚恐惧同一人，可空梦；随后参加狼刀。首夜恐惧前不认识狼队友。）'):'');
+    (b.nightmare?('（梦魇属于狼人阵营。每晚最先单独恐惧一人，使其当夜技能失效，不能连续两晚恐惧同一人，可空梦；随后参加狼刀。首夜恐惧前不认识狼队友。）'):'')+
+    ((w.board==='hun'||w.board==='blackdeath'||w.blackDeath)?
+      '（混血儿：首夜选择一名其他玩家作榜样，不知道自己混到狼还是好人；榜样什么阵营，自己就以什么阵营胜利。不能刀人，人口统计算平民。常见打法是跳预言家并给榜样发金水，但是否跳由局势决定。本板还可能存在“黑死病”隐藏局：规则可能被法官用来伪造狼刀；任何人公开发言准确说出“黑死病”三个字即发起指控。若真是黑死病，所有玩家立即获胜；若不是，指控者赛后扣排位分。不是准备指控时，不要随口说这三个字。）：':'');
+}
+function wwBlackDeathSpeechRuleText(w){
+  if(!w||(w.board!=='hun'&&w.board!=='blackdeath'&&!w.blackDeath))return '';
+  return '【黑死病发言禁忌】除非你已经决定公开发起“黑死病”指控，否则不要在任何公开发言里写出“黑死病”三个字，也不要引用规则说明后再带出这三个字；用“隐藏板子、异常局”等说法代替。只有准备指控时才直接说“黑死病”。';
 }
 function wwScarletMarkUids(w){
   var seen={},out=[];
@@ -43349,6 +43416,7 @@ function wwSysFor(p,task){
      r==='knight'?'每局可决斗一次。自己发言时可以决斗；所有人发言结束、投票前还会再得到一次考虑机会。警长竞选和平票 PK 不能决斗。命中狼人则对方立即出局、白天结束；命中好人则你自己出局、白天继续。别在没证据时乱戳。':
      r==='awakenedknight'?'好人阵营神职。整局只能发动一次连锁决斗，白天放逐发言阶段可随时翻牌。命中狼人后可继续或停手；停手后当前出局者留遗言并入夜。命中好人则连锁停止，你和目标按守卫、替身等实际结算后继续白天。每名玩家整局只能被你决斗一次。':
      r==='idiot'?'被票翻牌免死；之后能发言不能投票；夜里仍会死。平时可藏，稳定成为抗推位时及时翻牌自保。':
+	     r==='halfbreed'?'好人或狼人阵营中的特殊身份。首夜选择一名其他存活玩家作为榜样，但不会直接知道榜样的真实阵营；榜样是狼，你的胜利条件与狼人一致，榜样是好人，你的胜利条件与好人一致。你不能刀人，不进入狼队频道；人口统计中按平民计算，屠民时必须处理你。常见打法是可以跳预言家并给自己的榜样发金水，用金水伪装、试探和站边；是否跳、什么时候跳要看局势，不要开局无脑自爆混血儿。你可以说“我觉得榜样像好人/像狼”，但不要声称自己知道榜样真实阵营。':
 	     r==='guard'?'每晚守一人，不能连守；只挡狼刀，不挡女巫毒，被守的人仍可能被毒死；同守同救会死。首夜通常空守更稳，但不是硬规则，也可以按开局前信息盲守。之后要比较公开通灵的持续查验价值、公开女巫剩余药的价值、自己是否已经暴露，以及哪一边多活一夜更能阻止屠边；守通灵是常见候选，不是唯一标准。':
 	     r==='awakenedguard'?'好人阵营神职。每天可在夜晚或白天放逐发言阶段使用一次觉醒守护；每天只能守一人，不能连续两天守同一人。保护持续到当天白天结束，可挡狼刀、毒药、放逐和觉醒骑士决斗，也不会与解药同守同救。保护觉醒狼美人本人会让替身不触发；保护替身目标无效。你是真觉醒守卫：只要另一个活人公开自称守卫或觉醒守卫，就要认真考虑亮明身份；一旦形成同职业对跳，默认优先明确说“我是觉醒守卫”，不要因为正在跟主流票或怕暴露神位就让假守卫成为单边守卫。可以交代首夜空守、守过谁，或说明觉醒守护准备留给白天。':
 	     r==='gravekeeper'?'每晚得知上一白天被投票放逐者是好人还是狼人，只知阵营、不知具体身份。第一夜、平票或无人被放逐时没有结果；用查验记录判断票型。':
@@ -43384,6 +43452,10 @@ function wwSysFor(p,task){
       var t=wwPlayerByUid(c.uid);
       return '第 '+(c.day||'?')+' 夜：'+(t?t.name:'?')+' = '+(WW_ROLE_NAME[c.role]||c.role||'未知');
     }).join('\n'));
+  }
+  if(r==='halfbreed'){
+    var hbTarget=p.halfbreedTarget?wwPlayerByUid(p.halfbreedTarget):null;
+    if(hbTarget)dyn.push('你的榜样是 '+wwTag(hbTarget)+'。你知道这个人是谁，但不知道她真实属于狼人还是好人；你的胜利条件会跟随她的阵营。你不能刀人。');
   }
   if(r==='mechanicwolf'){
     if(p.mechLearn)dyn.push('你学习的是 '+wwName(wwPlayerByUid(p.mechLearn.uid))+'：'+WW_ROLE_NAME[p.mechLearn.role]+
@@ -43433,6 +43505,8 @@ function wwSysFor(p,task){
   var mechMediumActions=wwMechanicMediumActionCard(w);
   if(mechMediumActions)dyn.push(mechMediumActions);
   dyn.push(wwBoardLine());
+  var bdSpeechRule=wwBlackDeathSpeechRuleText(w);
+  if(bdSpeechRule)dyn.push(bdSpeechRule);
   dyn.push('【到现在为止发生的事（所有人都知道）】\n'+wwPublicLog());
   dyn.push(wwFactsFor(p));   /* 谁活着、谁出局了、你是几号、狼队有谁 —— 都在这一块里 */
   var criticalWorldline=wwCriticalWorldlineText(w);
@@ -45079,6 +45153,29 @@ async function wwSeerChoose(seer){
   var txt=await wwCall(sys,'请决定今晚验谁。',40,.8);
   return wwMatch(txt,pool)||pool[Math.floor(Math.random()*pool.length)];
 }
+async function wwHalfbreedChoose(hb){
+  var w=V.ww,pool=wwAlive().filter(function(p){return p&&p!==hb});
+  if(!pool.length)return null;
+  var sys=wwSysFor(hb,'现在是第一夜，你要选择一名其他存活玩家作为自己的榜样。'+
+    '\n你不知道榜样的真实阵营：榜样是狼，你与狼同胜；榜样是好人，你与好人同胜。你不能刀人。'+
+    '\n【输出格式】只输出一个编号或名字。');
+  var txt=await wwCall(sys,'请选择你的榜样。',40,.75);
+  return wwMatch(txt,pool)||pool[Math.floor(Math.random()*pool.length)];
+}
+async function wwBlackDeathJudgeChoose(w,pool){
+  if(!w||!pool||!pool.length)return null;
+  var roles=(w.players||[]).map(function(p){
+    return (p.seq?p.seq+'号 · ':'')+p.name+'：'+WW_ROLE_NAME[p.role]+(p.alive?'（存活）':'（出局）');
+  }).join('\n');
+  var sys='你是狼人杀隐藏法官，负责在没有真实狼人的“黑死病”局里伪造狼刀。'+
+    '你有上帝视角，但不能直接出现在玩家列表，也不能公开说明自己是法官。'+
+    '\n你的任务：从存活玩家中选择一名当夜被袭击的人。目标要像正常狼队会选择的刀口，优先考虑公开神职、带队位、关键发言者和能制造合理局势的位置；不要每次都随机。'+
+    '\n【真实身份】\n'+roles+
+    '\n【公开记录】\n'+wwPublicLog(180,true)+
+    '\n【输出格式】只输出一个存活玩家的编号或名字。';
+  var txt=await wwCall(sys,'请决定黑死病法官今晚袭击谁。',50,.72);
+  return wwMatch(txt,pool)||pool[Math.floor(Math.random()*pool.length)];
+}
 async function wwNightmareChoose(p,pool){
   if(!pool||!pool.length)return null;
   var last=wwPlayerByUid(V.ww.nightmareLast);
@@ -45947,7 +46044,7 @@ async function wwReactGo(){
   var w=V.ww,gen=w?w.gen:0;
   if(!w||!w.over||w.reacting||(w.reacts||[]).length)return;
   var who=w.players.filter(wwIsWolf).map(function(p){return wwNum(p)+p.name}).join('、');
-  var result=(w.winner==='good'?'好人获胜':(w.winner==='wolf'?'狼人获胜':'平局'))+'；本局的狼人是：'+who+'。'+(w.endText||'');
+  var result=wwWinnerLabel(w.winner)+'；本局的狼人是：'+who+'。'+(w.endText||'');
   var brief=(w.judge?('【裁判的赛后复盘】\n'+w.judge+'\n\n'):'')+wwAfterBlock();
   w.reacting=true;w.reacts=[];
   render(true);
@@ -46449,7 +46546,7 @@ function wwWolfChannelRec(rec,max){
 /* 这一局的结局那行（跟游戏里给裁判的那句一模一样） */
 function wwResultLine(players,winner,endText){
   var who=(players||[]).filter(function(p){return wwIsWolf(p)}).map(function(p){return (p.seq?p.seq+'号 · ':'')+p.name}).join('、');
-  return (winner==='good'?'好人获胜':(winner==='wolf'?'狼人获胜':'平局'))+'；本局的狼人是：'+who+'。'+(endText||'');
+  return wwWinnerLabel(winner)+'；本局的狼人是：'+who+'。'+(endText||'');
 }
 /* 从裁判写的「MVP：3号 · 名字…」里把那个玩家找出来（按记录里的名单找） */
 function wwMvpPlayerRec(players,txt){
@@ -46502,7 +46599,7 @@ async function wwMvpAppealLive(appeal,gen){
   w.judgeAppealing=true;w.judgeAppealMsg='中立裁判正在阅读你的 MVP 申诉并重新核对整局…';render(true);
   try{
     var who=w.players.filter(wwIsWolf).map(function(p){return wwNum(p)+p.name}).join('、');
-    var result=(w.winner==='good'?'好人获胜':(w.winner==='wolf'?'狼人获胜':'平局'))+'；本局的狼人是：'+who+'。'+(w.endText||'');
+    var result=wwWinnerLabel(w.winner)+'；本局的狼人是：'+who+'。'+(w.endText||'');
     var txt=await wwJudge(result,appeal,w.judge);
     if(gen!==(w.gen||0)||V.ww!==w)return;
     var jj=wwJudgeParse(txt);
@@ -46512,8 +46609,9 @@ async function wwMvpAppealLive(appeal,gen){
     var tt=wwTitleClean(jj.title);if(tt)w.title=tt;
     w.mvpUid=mv?mv.uid:'';
     w._rankError='';
-    if(jj.rank&&!wwRankApplyLive(w,txt))w._rankError='裁判排名格式不完整，本局排位保持原结果';
-    else if(!jj.rank)w._rankError='裁判没有给出完整排名，本局排位保持原结果';
+    if(w.blackDeath&&!wwRankApplyLive(w,txt))w._rankError='黑死病排位结算失败，本局排位保持原结果';
+    else if(!w.blackDeath&&jj.rank&&!wwRankApplyLive(w,txt))w._rankError='裁判排名格式不完整，本局排位保持原结果';
+    else if(!w.blackDeath&&!jj.rank)w._rankError='裁判没有给出完整排名，本局排位保持原结果';
     wwSave(true);
     try{toast(w.mvpUid&&w.mvpUid!==oldMvp?'裁判复核后已改判 MVP':'裁判复核后维持原 MVP')}catch(e){}
   }catch(e){
@@ -46538,8 +46636,9 @@ async function wwMvpAppealRec(id,appeal){
     var tt=wwTitleClean(jj.title);if(tt)rec.title=tt;
     rec.mvp=mv?mv.uid:'';
     rec.rankError='';
-    if(jj.rank&&!wwRankApplyRecord(rec,txt))rec.rankError='裁判排名格式不完整，本局排位保持原结果';
-    else if(!jj.rank)rec.rankError='裁判没有给出完整排名，本局排位保持原结果';
+    if(rec.blackDeath&&!wwRankApplyRecord(rec,txt))rec.rankError='黑死病排位结算失败，本局排位保持原结果';
+    else if(!rec.blackDeath&&jj.rank&&!wwRankApplyRecord(rec,txt))rec.rankError='裁判排名格式不完整，本局排位保持原结果';
+    else if(!rec.blackDeath&&!jj.rank)rec.rankError='裁判没有给出完整排名，本局排位保持原结果';
     var list=recStore(),i;
     for(i=0;i<list.length;i++){if(list[i]&&list[i].id===rec.id){list[i]=rec;break}}
     recPut(list);
@@ -46576,8 +46675,9 @@ async function wwRejudgeRec(id){
     var tt=wwTitleClean(jj.title);if(tt)rec.title=tt;
     rec.mvp=mv?mv.uid:'';
     rec.rankError='';
-    if(jj.rank&&!wwRankApplyRecord(rec,txt))rec.rankError='裁判排名格式不完整，本局排位保持原结果';
-    else if(!jj.rank)rec.rankError='裁判没有给出完整排名，本局排位保持原结果';
+    if(rec.blackDeath&&!wwRankApplyRecord(rec,txt))rec.rankError='黑死病排位结算失败，本局排位保持原结果';
+    else if(!rec.blackDeath&&jj.rank&&!wwRankApplyRecord(rec,txt))rec.rankError='裁判排名格式不完整，本局排位保持原结果';
+    else if(!rec.blackDeath&&!jj.rank)rec.rankError='裁判没有给出完整排名，本局排位保持原结果';
     var list=recStore(),i;
     for(i=0;i<list.length;i++){if(list[i]&&list[i].id===rec.id){list[i]=rec;break}}
     recPut(list);
@@ -46727,7 +46827,7 @@ function wwDumpIdentityBoard(w){
 function wwDumpText(w){
   if(!w||!((w.players||[]).length))return '';
   var players=w.players,mvpUid=w.mvpUid||w.mvp||'',at=w.at||w.t||0,L=[],mi;
-  var winner=(w.winner==='good'?'好人获胜':(w.winner==='wolf'?'狼人获胜':((w.winner||w.endText)?'平局':'还没打完')));
+  var winner=w.winner?wwWinnerLabel(w.winner):(w.endText?'平局':'还没打完');
   var find=function(uid){for(var i=0;i<players.length;i++){if(players[i].uid===uid)return players[i]}return null};
   var tag=function(p){return p?((p.seq?p.seq+'号 · ':'')+p.name):'？'};
   L.push('=== 狼人杀 · '+(w.count||players.length)+' 人局 · '+winner+' ===');
@@ -46793,8 +46893,7 @@ function wwDumpShareText(w,compact,withWolf){
   if(!w||!((w.players||[]).length))return '';
   var players=w.players,mvpUid=w.mvpUid||w.mvp||'',at=w.at||w.t||0,L=[];
   var finished=!!(w.winner||w.endText||w.judge),winner='还没打完';
-  if(w.winner==='good')winner='好人获胜';
-  else if(w.winner==='wolf')winner='狼人获胜';
+  if(w.winner)winner=wwWinnerLabel(w.winner);
   else if(finished)winner='平局';
   var find=function(uid){for(var i=0;i<players.length;i++){if(players[i].uid===uid)return players[i]}return null};
   var drawName=function(p){return p?((p.seq?p.seq+'号':'')+(p.anon?'':((p.seq?' · ':'')+p.name))):'？'};
@@ -47741,6 +47840,29 @@ async function wwNight(){
   w.wolfPicks=[];                     /* 今晚每只狼各自的刀人意见（下面商量刀谁时会填上） */
   w.snapKillUid='';w.snapPick=false;w.snapPlan=[];w.snapPlanOpen=false;w.snapPlanCount=0;w.snapPlanDayStart=false;w.snapPendingTarget='';w.snapChoosingFear=false;w.snapWhiteTarget='';
   w.speeches=[];
+  /* 混血儿在第一夜先选榜样；选择时不知道榜样阵营。 */
+  var hb0=wwAlive().filter(function(p){return p&&p.role==='halfbreed'})[0];
+  if(hb0&&Number(w.day)===1&&!hb0.halfbreedTarget){
+    var hbPool=wwAlive().filter(function(p){return p&&p!==hb0});
+    var hbTarget=null;
+    if(hbPool.length){
+      if(me&&me.alive&&hb0===me){
+        var rhb=await wwAsk('🧬 你是混血儿。选择一名其他存活玩家作为你的榜样；你不会直接知道榜样阵营。',hbPool);
+        if(wwStaleG(gen))return;
+        hbTarget=rhb.uid?wwPlayerByUid(rhb.uid):null;
+      }else{
+        if(!wwQuietNight()){await wwStep('🌙 天黑请闭眼');w.msg='🌙 天黑请闭眼…';render(true)}
+        hbTarget=await wwHalfbreedChoose(hb0);
+        if(wwStaleG(gen))return;
+      }
+    }
+    if(hbTarget){
+      hb0.halfbreedTarget=hbTarget.uid;
+      w.rec.push({d:w.day,t:'混血儿 '+wwTag(hb0)+' 选择了 '+wwTag(hbTarget)+' 作为榜样',tk:(WW_LAST&&WW_LAST.reason)||''});
+      if(hb0.isUser)w.log.push({k:'me',text:'🧬 你选择了 '+wwTag(hbTarget)+' 作为榜样；你现在还不知道榜样阵营。'});
+      render(true);
+    }
+  }
   if(w.board==='scarletbee'&&w.beeLost&&!w.beeLossAnnounced&&Number(w.day)>Number(w.beeLostDay)){
     var beeLossP=wwAlive().filter(function(p){return p&&p.role==='beehunter'})[0];
     if(beeLossP){
@@ -48038,11 +48160,32 @@ async function wwNight(){
     }
     render(true);
   }
+  /* 黑死病局：没有真实狼人，由隐藏法官制造一个可被女巫救药的刀口。 */
+  if(w.blackDeath){
+    var bdPool=wwAlive();
+    var bdTarget=await wwBlackDeathJudgeChoose(w,bdPool);
+    if(wwStaleG(gen))return;
+    w.night.wolf=bdTarget||null;
+    w.night.nokill=!bdTarget;
+    w.wolfPicks=[];
+    w.blackDeathJudgeTarget=bdTarget?bdTarget.uid:null;
+    if(bdTarget){
+      w.blackDeathJudgeLog=(w.blackDeathJudgeLog||[]).concat([{day:w.day,uid:bdTarget.uid}]);
+      w.rec.push({d:w.day,t:'黑死病法官选择夜间目标：'+wwTag(bdTarget),tk:(WW_LAST&&WW_LAST.reason)||''});
+      try{wwBgmKillSfx()}catch(e){}
+      if(wwGodOn())wwFx(bdTarget.uid,'claw',2600);
+    }else{
+      w.rec.push({d:w.day,t:'黑死病法官本夜没有选择目标'});
+    }
+    render(true);
+  }
   /* 狼人 */
   var packWolves=wwAlive().filter(wwIsPackWolf);
   var wolves=packWolves.slice();
   if(nm0&&nm0.alive&&w.nightmareMetWolves)wolves.push(nm0);
-  if(wolves.length){
+  if(w.blackDeath){
+    /* 法官已经制造了本夜刀口，跳过普通狼队频道和狼人投票。 */
+  }else if(wolves.length){
     if(w.day===1&&w.count>=9&&!w.wolfRolesDone){
       if(!(me&&wwIsWolfKiller(me))){w.msg='🌙 天黑请闭眼…';render(true)}
       await wwWolfAssignRoles(wolves);
@@ -48773,12 +48916,37 @@ function wwPushSay(g,o){
       p._speechStartState=null;
     }
   }
-  V.ww.log.push(o);return true
+  V.ww.log.push(o);
+  if(o&&o.k==='say'&&p&&String(o.text||'').indexOf('黑死病')>=0&&!V.ww.over&&
+    (V.ww.board==='hun'||V.ww.board==='blackdeath'||V.ww.blackDeath)){
+    var hits=V.ww.blackDeathAccusations||(V.ww.blackDeathAccusations=[]);
+    if(!hits.some(function(x){return x&&x.uid===p.uid})){
+      hits.push({uid:p.uid,seq:p.seq||0,name:p.name||'',day:Number(V.ww.day)||1,text:String(o.text||'').slice(0,500),at:Date.now()});
+    }
+    if(V.ww.blackDeath){
+      V.ww.over=true;V.ww.winner='players';V.ww.blackDeathWinner='players';
+      V.ww.endText='发现黑死病 —— 所有玩家获得胜利。';
+      V.ww.log.push({k:'sys',text:'🔎 '+wwTag(p)+'公开指出黑死病；所有玩家胜利。'});
+    }
+  }
+  return true
 }
 function wwCheckOver(){
   var w=V.ww;if(w.over)return true;
   var alive=wwAlive(),wl=alive.filter(wwIsWolf).length,good=alive.length-wl;
-  var villagers=alive.filter(function(p){return p.role==='villager'}).length;
+  if(w.blackDeath){
+    var bdVillagers=alive.filter(function(p){return p.role==='villager'||p.role==='halfbreed'}).length;
+    var bdGods=alive.filter(function(p){return ['seer','witch','hunter','idiot'].indexOf(String(p.role||''))>=0}).length;
+    var bdNoVillagers=bdVillagers===0;
+    var bdNoGods=bdGods===0;
+    if(!alive.length||bdNoVillagers||bdNoGods){
+      w.over=true;w.winner='judge';w.blackDeathWinner='judge';
+      w.endText=(!alive.length?'场上无人存活':(bdNoVillagers?'所有村民侧玩家已出局':'所有神职已出局'))+' —— 黑死病法官胜利。';
+      return true;
+    }
+    return false;
+  }
+  var villagers=alive.filter(function(p){return p.role==='villager'||p.role==='halfbreed'}).length;
   var gods=Math.max(0,good-villagers);
   var noVillagers=w.count===12&&villagers===0;
   var noGods=w.count===12&&gods===0;
@@ -48806,6 +48974,14 @@ function wwCheckOver(){
   }
   if(w.count!==12&&wl>=good){w.over=true;w.winner='wolf';w.endText='狼人的数量已经不少于好人了 —— 狼人获胜。';return true}
   return false;
+}
+function wwHalfbreedResultText(p,w){
+  if(!p||p.role!=='halfbreed')return '';
+  var target=p.halfbreedTarget?(w.players||[]).filter(function(q){return q&&q.uid===p.halfbreedTarget})[0]:null;
+  if(!target)return '榜样：未选择';
+  var mixedWolf=wwIsWolf(target);
+  var won=mixedWolf?w.winner==='wolf':(w.winner==='good'||w.winner==='players');
+  return '榜样 '+wwTag(target)+'（'+(mixedWolf?'混到狼':'混到好人')+'） · '+(won?'个人胜利':'个人失败');
 }
 function wwHasHunterGun(p){
   return !!(p&&(p.role==='hunter'||(p.role==='mechanicwolf'&&p.mechLearn&&p.mechLearn.role==='hunter')));
@@ -51594,7 +51770,7 @@ async function wwFinish(){
   try{await wwScribeTick(w,'finish')}catch(e){}
   if(gen!==(w.gen||0))return;
   var who=w.players.filter(wwIsWolf).map(function(p){return wwNum(p)+p.name}).join('、');
-  var result=(w.winner==='good'?'好人获胜':(w.winner==='wolf'?'狼人获胜':'平局'))+'；本局的狼人是：'+who+'。'+(w.endText||'');
+  var result=wwWinnerLabel(w.winner)+'；本局的狼人是：'+who+'。'+(w.endText||'');
   /* 先让中立裁判从上帝视角复盘这一局（顺便评个 MVP） */
   w.judge='';
   w.judging=true;                       /* 【新】正在等裁判复盘：结算页上显示「裁判正在总结」的小动画 */
@@ -51613,11 +51789,15 @@ async function wwFinish(){
   var mvp=wwMvpPlayer(jj.mvp);        /* 把裁判评的 MVP 记下来，存进战绩 */
   w.mvpUid=mvp?mvp.uid:'';
   w._rankError='';
-  if(w.judge&&jj.sum&&jj.mvp){
-    if(jj.rank){
-      if(!wwRankApplyLive(w,w.judge))w._rankError='裁判排名格式不完整，本局排位没有更新';
-    }else{
-      w._rankError='裁判没有给出完整排名，本局排位没有更新';
+  if(w.blackDeath){
+    if(!wwRankApplyLive(w,w.judge||''))w._rankError='黑死病排位结算失败，本局排位没有更新';
+  }else if(w.judge&&jj.sum){
+    if(jj.mvp){
+      if(jj.rank){
+        if(!wwRankApplyLive(w,w.judge))w._rankError='裁判排名格式不完整，本局排位没有更新';
+      }else{
+        w._rankError='裁判没有给出完整排名，本局排位没有更新';
+      }
     }
   }
   render(true);
@@ -51703,7 +51883,7 @@ function wwSnap(){
         killedBy:p.killedBy||'',wolfKingUsed:!!p.wolfKingUsed,
         mechLearn:p.mechLearn?{uid:p.mechLearn.uid,role:p.mechLearn.role||'',day:Number(p.mechLearn.day)||0}:null,
         mechShieldUsed:!!p.mechShieldUsed,mechPoisonUsed:!!p.mechPoisonUsed,mechChaseUsed:!!p.mechChaseUsed,
-        revealed:!!p.revealed,fearedDay:Number(p.fearedDay)||0,check:(p.check||[]).map(function(c){return {uid:c.uid,isWolf:!!c.isWolf,role:c.role||'',day:Number(c.day)||0,kind:c.kind||'',inDance:!!c.inDance}}),
+        revealed:!!p.revealed,fearedDay:Number(p.fearedDay)||0,halfbreedTarget:p.halfbreedTarget||null,check:(p.check||[]).map(function(c){return {uid:c.uid,isWolf:!!c.isWolf,role:c.role||'',day:Number(c.day)||0,kind:c.kind||'',inDance:!!c.inDance}}),
         scratch:p.scratch||'',readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,
         readBoardLog:(p.readBoardLog||[]).slice(-6),look:p.look||'',peeks:(p.peeks||[]).slice()};
     }),
@@ -51725,7 +51905,10 @@ function wwSnap(){
     policeAll:(w.policeAll||[]).slice(),upSpoke:Object.assign({},w.upSpoke||{}),electing:!!w.electing,electionStage:w.electionStage||'',
     policeWaterDone:Object.assign({},w.policeWaterDone||{}),policeRetired:(w.policeRetired||[]).slice(),
     seerRetractions:Object.assign({},w.seerRetractions||{}),
-    board:wwBoardSafe(w.board),guardLast:w.guardLast||'',lastExile:w.lastExile?{day:Number(w.lastExile.day)||0,uid:w.lastExile.uid}:null,
+    board:wwBoardSafe(w.board),blackDeath:!!w.blackDeath,blackDeathRate:Number(w.blackDeathRate)||0,
+    blackDeathJudgeTarget:w.blackDeathJudgeTarget||null,blackDeathJudgeLog:(w.blackDeathJudgeLog||[]).slice(),
+    blackDeathAccusations:(w.blackDeathAccusations||[]).slice(),blackDeathWinner:w.blackDeathWinner||'',
+    guardLast:w.guardLast||'',lastExile:w.lastExile?{day:Number(w.lastExile.day)||0,uid:w.lastExile.uid}:null,
     danceEntered:Object.assign({},w.danceEntered||{}),maskLast:w.maskLast||'',maskHistory:(w.maskHistory||[]).slice(-20),
     scarletMarks:(w.scarletMarks||[]).slice(),scarletMarkHistory:(w.scarletMarkHistory||[]).slice(-20),beeLost:!!w.beeLost,beeLostDay:Number(w.beeLostDay)||0,beeLossAnnounced:!!w.beeLossAnnounced,beeLog:(w.beeLog||[]).slice(-20),
     nightmareMetWolves:!!w.nightmareMetWolves,nightmareLast:w.nightmareLast||'',charmTarget:w.charmTarget||'',charmWinPending:!!w.charmWinPending,kingBoom:!!w.kingBoom,kingNote:w.kingNote||'',mechKnifeStartedDay:Number(w.mechKnifeStartedDay)||0,
@@ -51752,7 +51935,7 @@ function wwSnap(){
 /* 老记录里没存进度：尽量按记录还原一局（预言家验过谁、女巫用没用过药，从当时的私密提示里认回来） */
 function wwSnapFromRec(rec){
   var players=(rec.players||[]).map(function(p){
-    return {uid:p.uid,cid:p.cid||null,name:p.name,seq:p.seq||0,isUser:!!p.isUser,role:p.role,alive:!!p.alive,anon:!!p.anon,npc:!!p.npc,emoji:p.emoji||'',killedBy:'',revealed:false,check:(p.check||[]).slice(),scratch:'',readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,readBoardLog:(p.readBoardLog||[]).slice(-6),look:'',
+      return {uid:p.uid,cid:p.cid||null,name:p.name,seq:p.seq||0,isUser:!!p.isUser,role:p.role,alive:!!p.alive,anon:!!p.anon,npc:!!p.npc,emoji:p.emoji||'',killedBy:'',revealed:false,halfbreedTarget:p.halfbreedTarget||null,check:(p.check||[]).slice(),scratch:'',readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,readBoardLog:(p.readBoardLog||[]).slice(-6),look:'',
       mechLearn:p.mechLearn?{uid:p.mechLearn.uid,role:p.mechLearn.role||'',day:Number(p.mechLearn.day)||0}:null,
       mechShieldUsed:!!p.mechShieldUsed,mechPoisonUsed:!!p.mechPoisonUsed,mechChaseUsed:!!p.mechChaseUsed};
   });
@@ -51785,7 +51968,7 @@ function wwSnapFromRec(rec){
     night:null,players:players,log:(rec.log||[]).slice(),rec:(rec.rec||[]).slice(),votes:{},
     witchSave:witchSave,witchPoison:witchPoison,witchLog:[],policeVoteMeta:Object.assign({},rec.policeVoteMeta||{}),voteMeta:Object.assign({},rec.voteMeta||{}),mem:{},tips:{},pick:'random',autoWatch:false,sayTok:0,
     looks:{},notes:Object.assign({},rec.notes||{}),
-    board:(players.some(function(p){return p.role==='dancer'||p.role==='maskwolf'})?'maskdancer':(players.some(function(p){return p.role==='mechanicwolf'||p.role==='medium'})?'mechanicmedium':(players.some(function(p){return p.role==='nightmare'})?'nightmareguard':(players.some(function(p){return p.role==='gravekeeper'||p.role==='gargoyle'})?'gravegargoyle':(players.some(function(p){return p.role==='awakenedwolfbeauty'||p.role==='awakenedknight'||p.role==='awakenedguard'})?'awakenedknight':(players.some(function(p){return p.role==='wolfbeauty'})?'wolfbeautyknight':(players.some(function(p){return p.role==='knight'})?'knightking':(players.some(function(p){return p.role==='wolfkingdeath'})?'wolfkingguard':(players.some(function(p){return p.role==='wolfking'||p.role==='guard'})?'wolfking':'std'))))))))),guardLast:'',lastExile:null,nightmareMetWolves:false,nightmareLast:'',charmTarget:'',charmWinPending:false,kingBoom:false,kingNote:'',mechKnifeStartedDay:0,dayOver:0,knightUsed:false,inPK:false,seerRetractions:seerRetractions,
+    board:(rec.board==='hun'||rec.board==='blackdeath'||rec.blackDeath)?(rec.board==='blackdeath'?'blackdeath':'hun'):(players.some(function(p){return p.role==='dancer'||p.role==='maskwolf'})?'maskdancer':(players.some(function(p){return p.role==='mechanicwolf'||p.role==='medium'})?'mechanicmedium':(players.some(function(p){return p.role==='nightmare'})?'nightmareguard':(players.some(function(p){return p.role==='gravekeeper'||p.role==='gargoyle'})?'gravegargoyle':(players.some(function(p){return p.role==='awakenedwolfbeauty'||p.role==='awakenedknight'||p.role==='awakenedguard'})?'awakenedknight':(players.some(function(p){return p.role==='wolfbeauty'})?'wolfbeautyknight':(players.some(function(p){return p.role==='knight'})?'knightking':(players.some(function(p){return p.role==='wolfkingdeath'})?'wolfkingguard':(players.some(function(p){return p.role==='wolfking'||p.role==='guard'})?'wolfking':'std'))))))))),blackDeath:!!rec.blackDeath,blackDeathWinner:rec.blackDeathWinner||'',blackDeathAccusations:(rec.blackDeathAccusations||[]).slice(),blackDeathJudgeLog:(rec.blackDeathJudgeLog||[]).slice(),guardLast:'',lastExile:null,nightmareMetWolves:false,nightmareLast:'',charmTarget:'',charmWinPending:false,kingBoom:false,kingNote:'',mechKnifeStartedDay:0,dayOver:0,knightUsed:false,inPK:false,seerRetractions:seerRetractions,
     danceEntered:{},maskLast:'',maskHistory:[],scarletMarks:[],scarletMarkHistory:[],beeLost:false,beeLostDay:0,beeLossAnnounced:false,beeLog:[],
     awakenedKnightUsed:false,awakenedKnightDueled:{},awakenedKnightDead:{},awakenedGuardTarget:'',awakenedGuardDay:0,awakenedGuardLast:'',awakenedGuardLastDay:0,awakenedGuardActionDay:0,awakenedGuardSuccessDay:0,awakenedWolfBeautyCharm:null,awakenedWolfBeautyCharmUsed:false,
     wolfRoles:Object.assign({},rec.wolfRoles||{}),wolfRolesDone:!!rec.wolfRolesDone,
@@ -51802,7 +51985,7 @@ function wwApplySnap(s,recId){
       killedBy:p.killedBy||'',wolfKingUsed:!!p.wolfKingUsed,
       mechLearn:p.mechLearn?{uid:p.mechLearn.uid,role:p.mechLearn.role||'',day:Number(p.mechLearn.day)||0}:null,
       mechShieldUsed:!!p.mechShieldUsed,mechPoisonUsed:!!p.mechPoisonUsed,mechChaseUsed:!!p.mechChaseUsed,
-      revealed:!!p.revealed,fearedDay:Number(p.fearedDay)||0,check:(p.check||[]).slice(),scratch:p.scratch||'',
+      revealed:!!p.revealed,fearedDay:Number(p.fearedDay)||0,halfbreedTarget:p.halfbreedTarget||null,check:(p.check||[]).slice(),scratch:p.scratch||'',
       readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,readBoardLog:(p.readBoardLog||[]).slice(-6),
       look:p.look||'',peeks:(p.peeks||[]).slice()};
     if(q.readBoardVer<2){q.readBoard='';q.readBoardLog=[];q.readBoardVer=2}
@@ -51810,6 +51993,8 @@ function wwApplySnap(s,recId){
   });
   w.matchId=s.matchId||'';
   w.day=s.day||1;w.phase=s.phase||'day';w.dayStage=s.dayStage||'';w.mode=s.mode||'play';w.count=s.count||w.players.length;
+  w.blackDeath=!!s.blackDeath;w.blackDeathRate=Number(s.blackDeathRate)||0;w.blackDeathJudgeTarget=s.blackDeathJudgeTarget||null;
+  w.blackDeathJudgeLog=(s.blackDeathJudgeLog||[]).slice();w.blackDeathAccusations=(s.blackDeathAccusations||[]).slice();w.blackDeathWinner=s.blackDeathWinner||'';
   w.nightDone=(s.nightDone!==false);                                   /* 那一夜结算过没有 */
   w.phase=(s.phase==='night'&&!w.nightDone)?'night':'day';             /* 别让"结束"这种中间状态漏到界面上 */
   w.over=false;w.stopped=false;w.winner='';w.endText='';
@@ -52124,7 +52309,7 @@ window.execGameInvite=function(args,cid){
   window.GAME_INVITES.push(inv);
   var b=wwBoard(n,inv);
   return {ok:true,msg:'邀请卡已经发给她了：狼人杀 '+n+' 人局（狼人 '+((b.wolf||0)+(b.wolfbeauty||0)+(b.awakenedwolfbeauty||0)+(b.wolfking||0)+(b.wolfkingdeath||0)+(b.scarletwolfking||0)+(b.mechanicwolf||0)+(b.maskwolf||0))+' · 村民 '+(b.villager||0)
-    +(b.seer?' · 预言家 1':'')+(b.medium?' · 通灵师 1':'')+' · 女巫 1'
+    +(b.seer?' · 预言家 1':'')+(b.medium?' · 通灵师 1':'')+' · 女巫 1'+(b.halfbreed?' · 混血儿 1':'')
     +(b.guard?' · 守卫 1':'')+(b.awakenedguard?' · 觉醒守卫 1':'')+(b.hunter?' · 猎人 1':'')+(b.knight?' · 骑士 1':'')+(b.awakenedknight?' · 觉醒骑士 1':'')+(b.gravekeeper?' · 守墓人 1':'')+(b.gargoyle?' · 石像鬼 1':'')+(b.wolfbeauty?' · 狼美人 1':'')+(b.awakenedwolfbeauty?' · 觉醒狼美人 1':'')+(b.wolfkingdeath?' · 狼王 1':'')+(b.scarletwolfking?' · 猩红狼王 1':'')+(b.beehunter?' · 蜂之狂猎 1':'')+(b.mechanicwolf?' · 机械狼 1':'')+(b.maskwolf?' · 假面 1':'')+(b.idiot?' · 白痴 1':'')+(b.dancer?' · 舞者 1':'')+'）。'
     +'她会自己点卡片进房间；你在文字里轻松说一句等她就行，别重复卡片上的信息。'};
 };
@@ -52311,7 +52496,7 @@ window.gameInviteResult=function(cid,inviteId,rec){
       if(!nm&&winP.length)nm=winP[0].name;
       winName=nm||'角色';winTxt=winName+' 赢了';
     }else{
-      winTxt=(rec.winner==='good'?'好人获胜':'狼人获胜');
+      winTxt=wwWinnerLabel(rec.winner);
     }
     /* 找到那张邀请卡：把战绩接到它下面（找不到就退回单独一张居中的战绩卡） */
     var list=[];try{list=(typeof msgsOf==='function')?msgsOf(cid):[]}catch(e){}
@@ -52358,7 +52543,7 @@ function cnameOf(cid,inviteId){
 }
 window.gameRecCardHTML=function(g){
   if(!g)return '';
-  var win=String(g.win||((g.winner==='good')?'好人获胜':((g.winner==='wolf')?'狼人获胜':'平局')));
+  var win=String(g.win||wwWinnerLabel(g.winner));
   return '<div class="gtk gtk-center" onclick="gameRecGo(\''+esc(g.id||'')+'\')">'+gtkBg()+GTK_MOON+
     '<div class="gtk-txt">'+
       '<div class="gtk-name">游戏已结束</div>'+
@@ -52380,7 +52565,9 @@ function wwSave(silent){
   wwReconcileAwakenedKnightDeaths(w);
   var unfinished=!!(w.stopped||!w.over);      /* 没打完的局：连进度一起存，之后可以接着玩 */
   var rec={id:w.recId||('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),matchId:w.matchId||'',t:Date.now(),game:'ww',finished:!unfinished,
-    count:w.count,mode:w.mode,table:(w.table==='face')?'face':'online',board:wwBoardSafe(w.board),day:w.day,winner:w.winner||'',endText:w.endText||'',
+    count:w.count,mode:w.mode,table:(w.table==='face')?'face':'online',board:wwBoardSafe(w.board),
+    blackDeath:!!w.blackDeath,blackDeathWinner:w.blackDeathWinner||'',blackDeathAccusations:(w.blackDeathAccusations||[]).slice(),
+    blackDeathJudgeLog:(w.blackDeathJudgeLog||[]).slice(),day:w.day,winner:w.winner||'',endText:w.endText||'',
     players:w.players.map(function(p){
       var c=p.isUser?null:chOf(p.cid);
       return {uid:p.uid,name:p.name,seq:p.seq||0,isUser:!!p.isUser,cid:p.cid||null,role:p.role,alive:!!p.alive,anon:!!p.anon,
@@ -52388,6 +52575,7 @@ function wwSave(silent){
         emoji:p.isUser?userEmoji():((p.npc&&p.emoji)?p.emoji:((c&&c.emoji)||'')),
         mechLearn:p.mechLearn?{uid:p.mechLearn.uid,role:p.mechLearn.role||'',day:Number(p.mechLearn.day)||0}:null,
         mechShieldUsed:!!p.mechShieldUsed,mechPoisonUsed:!!p.mechPoisonUsed,mechChaseUsed:!!p.mechChaseUsed,
+        halfbreedTarget:p.halfbreedTarget||null,
         check:(p.check||[]).map(function(c){return {uid:c.uid,isWolf:!!c.isWolf,role:c.role||'',day:Number(c.day)||0,kind:c.kind||'',inDance:!!c.inDance}}),
         readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,readBoardLog:(p.readBoardLog||[]).slice(-6)};
     }),
@@ -52438,6 +52626,22 @@ function wwStart(){
   if(cids.length<need&&!w.npcFill)return toast('需要 '+need+' 个角色（现在选了 '+cids.length+' 个）——也可以在「邀请玩家」里打开「缺人用 NPC」');
   if(!cfg||!cfg.key)return toast('先去「设置 → 接口」填 API Key');
   tokStart('ww');
+  var directBlack=w.board==='blackdeath',baseHun=w.board==='hun';
+  var badLock=false;
+  var bdRoles=wwBoard(12,{board:'blackdeath',blackDeath:true});
+  if(w.pick&&w.pick!=='random'&&!bdRoles[w.pick])badLock=true;
+  cids.forEach(function(cid){
+    var r=String((w.roleLocks&&w.roleLocks[cid])||'');
+    if(r&&r!=='random'&&!bdRoles[r])badLock=true;
+  });
+  if(directBlack&&badLock)return toast('黑死病没有狼人，不能指定狼人身份。');
+  w.blackDeath=false;
+  if(directBlack){
+    w.blackDeath=true;
+  }else if(baseHun&&!badLock){
+    var rate=Math.max(0,Math.min(100,Number(w.blackDeathRate)||0));
+    w.blackDeath=rate>0&&Math.random()*100<rate;
+  }
   cids=cids.slice(0,need);
   var players=[];
   if(w.mode==='play')players.push({uid:'u',cid:null,name:userName(),isUser:true,alive:true,check:[],readBoard:'',readBoardVer:2,readBoardLog:[]});
@@ -52506,6 +52710,7 @@ function wwStart(){
   w.knightUsed=false;w.knightAsk=null;w.knightSelected='';w.knightPending=false;w.awakenedKnightPending=false;w.awakenedKnightInterrupt=false;w.awakenedGuardPending=false;w.inPK=false;w.dualSeerClaims=false;
   w.awakenedKnightUsed=false;w.awakenedKnightDueled={};w.awakenedKnightDead={};w.awakenedKnightPending=false;w.awakenedKnightPendingDeaths=[];w.awakenedKnightInterrupt=false;w.awakenedKnightBatch=[];
   w.awakenedGuardTarget='';w.awakenedGuardDay=0;w.awakenedGuardLast='';w.awakenedGuardLastDay=0;w.awakenedGuardActionDay=0;w.awakenedGuardSuccessDay=0;w.awakenedWolfBeautyCharm=null;w.awakenedWolfBeautyCharmUsed=false;
+  w.blackDeathJudgeTarget=null;w.blackDeathJudgeLog=[];w.blackDeathAccusations=[];w.blackDeathWinner='';
   w.marks={};w.markMode='';w.markUid=null;
   w.notes={};w.noteExtra='';w.noteOpen=false;
   w.colors={};
@@ -53298,7 +53503,7 @@ function wwLogHTML(){
    把她调好的准备页配置存在本机 localStorage（key 前缀 wh_）。
    保存时自动成为「默认配置」；下次从大厅进狼人杀准备页会自动套用。 */
 var LS_WWPRESET='wh_wwpreset';
-var WW_ROLE_EN={random:'Random',villager:'Villager',seer:'Seer',medium:'Medium',witch:'Witch',beehunter:'Bee Hunter',hunter:'Hunter',knight:'Knight',awakenedknight:'Awakened Knight',guard:'Guard',awakenedguard:'Awakened Guard',gravekeeper:'Gravekeeper',idiot:'Idiot',dancer:'Dancer',wolfbeauty:'Wolf Beauty',awakenedwolfbeauty:'Awakened Wolf Beauty',wolfking:'White Wolf King',wolfkingdeath:'Wolf King',scarletwolfking:'Scarlet Wolf King',mechanicwolf:'Mechanical Wolf',maskwolf:'Mask',gargoyle:'Gargoyle',nightmare:'Nightmare',wolf:'Werewolf'};
+var WW_ROLE_EN={random:'Random',villager:'Villager',halfbreed:'Halfbreed',seer:'Seer',medium:'Medium',witch:'Witch',beehunter:'Bee Hunter',hunter:'Hunter',knight:'Knight',awakenedknight:'Awakened Knight',guard:'Guard',awakenedguard:'Awakened Guard',gravekeeper:'Gravekeeper',idiot:'Idiot',dancer:'Dancer',wolfbeauty:'Wolf Beauty',awakenedwolfbeauty:'Awakened Wolf Beauty',wolfking:'White Wolf King',wolfkingdeath:'Wolf King',scarletwolfking:'Scarlet Wolf King',mechanicwolf:'Mechanical Wolf',maskwolf:'Mask',gargoyle:'Gargoyle',nightmare:'Nightmare',wolf:'Werewolf'};
 function wwPresetRead(){
   try{
     /* 预设可能已经被 App 从 localStorage 搬到 IndexedDB 的 bulk 仓库。
@@ -53318,7 +53523,7 @@ function wwPresetWrite(o){
 function wwSnapSetup(){
   var w=V.ww;
   return {id:'p'+Date.now().toString(36),name:'',at:Date.now(),
-    table:w.table,count:w.count,board:w.board||'std',mode:w.mode,pick:w.pick,
+    table:w.table,count:w.count,board:w.board||'std',blackDeathRate:Number(w.blackDeathRate)||0,mode:w.mode,pick:w.pick,
     npcFill:!!w.npcFill,sheriff:(w.sheriff!==false),sayTok:parseInt(w.sayTok,10)||0,
     autoWatch:!!w.autoWatch,
     cids:(w.cids||[]).slice(),mem:Object.assign({},w.mem||{}),roleLocks:Object.assign({},w.roleLocks||{}),
@@ -53331,6 +53536,7 @@ function wwApplySetup(p){
   var n=parseInt(p.count,10);
   w.count=(WW_COUNTS.indexOf(n)>=0)?n:w.count;
   w.board=wwBoardSafe(p.board);
+  if(p.blackDeathRate!=null)w.blackDeathRate=Math.max(0,Math.min(100,Number(p.blackDeathRate)||0));
   w.mode=(p.mode==='watch')?'watch':'play';
   w.pick=(typeof p.pick==='string'&&p.pick)?p.pick:'random';
   w.npcFill=!!p.npcFill;
@@ -53353,11 +53559,17 @@ function wwDefaultPreset(){
 }
 function wwBoardName(){
   var w=V.ww;
-  if(w.count===12)return wwBoardLabel(w.board);
+  if(w.count===12){
+    if(w.blackDeath||w.board==='blackdeath'){
+      if(w.players&&w.players.length&&!w.over)return wwBoardLabel('hun');
+      return '黑死病';
+    }
+    return wwBoardLabel(w.board);
+  }
   return w.count+' 人标准板';
 }
 function wwBoardCompo(){
-  var b=wwBoard(V.ww.count),a=[];
+  var w=V.ww,b=(w&&w.players&&w.players.length&&!w.over)?wwPublicBoard(w):wwBoard(w.count),a=[];
   if(b.wolf)a.push(b.wolf+' 狼人');
   if(b.wolfbeauty)a.push(b.wolfbeauty+' 狼美人');
   if(b.awakenedwolfbeauty)a.push(b.awakenedwolfbeauty+' 觉醒狼美人');
@@ -53381,10 +53593,11 @@ function wwBoardCompo(){
   if(b.awakenedknight)a.push(b.awakenedknight+' 觉醒骑士');
   if(b.idiot)a.push(b.idiot+' 白痴');
   if(b.dancer)a.push(b.dancer+' 舞者');
+  if(b.halfbreed)a.push(b.halfbreed+' 混血儿');
   return a.join(' · ');
 }
 function wwBoardBrief(){
-  var w=V.ww||{},b=wwBoard(w.count),a=[];
+  var w=V.ww||{},b=(w.players&&w.players.length&&!w.over)?wwPublicBoard(w):wwBoard(w.count),a=[];
   if(w.count===12)return '12人'+wwBoardName();
   if(b.seer)a.push('预');
   if(b.witch)a.push('女');
@@ -53392,6 +53605,7 @@ function wwBoardBrief(){
   if(b.hunter)a.push('猎');
   if(b.knight)a.push('骑');
   if(b.idiot)a.push('白');
+  if(b.halfbreed)a.push('混');
   return (w.count||'?')+'人'+(a.join('')||'标准');
 }
 function wwLockRoleOptions(selected){
@@ -53409,6 +53623,7 @@ function wwLockRoleOptions(selected){
 function wwPresetDesc(p){
   var c=parseInt(p.count,10)||0;
   var bn=(c===12)?wwBoardLabel(p.board):(c+' 人标准板');
+  if(c===12&&p.board==='hun')bn+=' · 黑死病 '+(Math.max(0,Math.min(100,Number(p.blackDeathRate)||0)))+'%';
   var rn=(p.pick&&p.pick!=='random')?(WW_ROLE_NAME[p.pick]||'随机身份'):'随机身份';
   return c+' 人 · '+bn+' · '+(p.table==='face'?'面杀':'网杀')+' · '+(p.mode==='watch'?'观战':'对战')+' · '+rn+' · 邀请 '+((p.cids||[]).length)+' 个角色';
 }
@@ -53424,8 +53639,12 @@ function wwPopHTML(){
     }).join('')+'</div>';
     if(w.count===12){
       h+='<div class="gx-sec" style="margin-top:12px">12 人局用哪个板子</div><div class="ww-ogrid">'+
-        '<button class="wwb'+((w.board!=='wolfking'&&w.board!=='wolfkingguard'&&w.board!=='knightking'&&w.board!=='wolfbeautyknight'&&w.board!=='awakenedknight'&&w.board!=='gravegargoyle'&&w.board!=='nightmareguard'&&w.board!=='mechanicmedium'&&w.board!=='maskdancer'&&w.board!=='scarletbee')?' on':'')+'" onclick="GAME.wwBoardSet(\'std\')">'+wwBlot('A')+
+        '<button class="wwb'+((w.board!=='hun'&&w.board!=='blackdeath'&&w.board!=='wolfking'&&w.board!=='wolfkingguard'&&w.board!=='knightking'&&w.board!=='wolfbeautyknight'&&w.board!=='awakenedknight'&&w.board!=='gravegargoyle'&&w.board!=='nightmareguard'&&w.board!=='mechanicmedium'&&w.board!=='maskdancer'&&w.board!=='scarletbee')?' on':'')+'" onclick="GAME.wwBoardSet(\'std\')">'+wwBlot('A')+
           '<span class="wwb-c">预女猎白</span><span class="wwb-e">Classic</span></button>'+
+        '<button class="wwb'+(w.board==='hun'?' on':'')+'" onclick="GAME.wwBoardSet(\'hun\')">'+wwBlot('A')+
+          '<span class="wwb-c">预女猎白混</span><span class="wwb-e">Classic + Halfbreed</span></button>'+
+        '<button class="wwb'+(w.board==='blackdeath'?' on':'')+'" onclick="GAME.wwBoardSet(\'blackdeath\')">'+wwBlot('A')+
+          '<span class="wwb-c">黑死病</span><span class="wwb-e">Black Death</span></button>'+
         '<button class="wwb'+(w.board==='wolfking'?' on':'')+'" onclick="GAME.wwBoardSet(\'wolfking\')">'+wwBlot('A')+
           '<span class="wwb-c">守卫白狼王</span><span class="wwb-e">Guard &amp; Wolf King</span></button>'+
         '<button class="wwb'+(w.board==='wolfkingguard'?' on':'')+'" onclick="GAME.wwBoardSet(\'wolfkingguard\')">'+wwBlot('A')+
@@ -53447,6 +53666,13 @@ function wwPopHTML(){
         '<button class="wwb'+(w.board==='scarletbee'?' on':'')+'" onclick="GAME.wwBoardSet(\'scarletbee\')">'+wwBlot('A')+
           '<span class="wwb-c">猩红蜂舞</span><span class="wwb-e">Scarlet Bee</span></button>'+
       '</div>';
+    }
+    if(w.board==='hun'){
+      h+='<div class="gx-sec" style="margin-top:12px">黑死病出现概率</div><div class="ww-ogrid">'+
+        [0,5,10,20,30,50].map(function(n){
+          return '<button class="wwb'+((Number(w.blackDeathRate)||0)===n?' on':'')+'" onclick="GAME.wwBlackDeathRate('+n+')">'+wwBlot('B')+
+            '<span class="wwb-c">'+n+'%</span><span class="wwb-e">Hidden Black Death</span></button>';
+        }).join('')+'</div><p class="gx-hint">0% 固定玩正常预女猎白混；其他概率只有开局内部知道实际板子，公开规则仍同时介绍黑死病。</p>';
     }
     h+='<p class="gx-hint" style="margin-top:12px">当前：'+esc(wwBoardName())+' · '+esc(wwBoardCompo())+'</p>';
   }else if(p==='role'){
@@ -54127,8 +54353,9 @@ function wwRankHTML(){
 }
 function wwRankMatchHTML(rank){
   if(!rank||!Array.isArray(rank.awards)||!rank.awards.length)return '';
-  var s=wwRankLoad(),win=rank.awards.filter(function(x){return x&&x.win}).sort(function(a,b){return a.groupRank-b.groupRank});
-  var lose=rank.awards.filter(function(x){return x&&!x.win}).sort(function(a,b){return a.groupRank-b.groupRank});
+  var s=wwRankLoad(),win=rank.awards.filter(function(x){return x&&x.win&&!x.penalty}).sort(function(a,b){return a.groupRank-b.groupRank});
+  var lose=rank.awards.filter(function(x){return x&&!x.win&&!x.penalty}).sort(function(a,b){return a.groupRank-b.groupRank});
+  var penalty=rank.awards.filter(function(x){return x&&x.penalty});
   function row(x){
     var cur=s.players[x.key]||{},role=WW_ROLE_NAME[x.role]||x.role||'身份未知',view=wwRankEntryView(x);
     return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)">'+
@@ -54140,6 +54367,7 @@ function wwRankMatchHTML(rank){
   return '<div class="gx-sec">本局排位积分</div><div class="gx-card ww-judgecard">'+
     '<div class="gx-vs"><b>胜方</b></div>'+win.map(row).join('')+
     '<div class="gx-vs" style="margin-top:9px"><b>败方</b></div>'+lose.map(row).join('')+
+    (penalty.length?('<div class="gx-vs" style="margin-top:9px"><b>错误指控</b></div>'+penalty.map(row).join('')):'')+
     '</div>';
 }
 function wwPromptKindStatsHTML(w){
@@ -54153,7 +54381,7 @@ function wwPromptKindStatsHTML(w){
 }
 function wwInfoHTML(){
   var w=V.ww;if(!w||!w.helpOpen)return '';
-  var b=wwBoard(w.count),rules=[],alive=wwAlive().length,me=wwMe(),mine=[],actions='',snapList='';
+  var b=(w.players&&w.players.length&&!w.over)?wwPublicBoard(w):wwBoard(w.count),rules=[],alive=wwAlive().length,me=wwMe(),mine=[],actions='',snapList='';
   if(me){
     mine.push(WW_ROLE_EMOJI[me.role]+' '+WW_ROLE_NAME[me.role]+' · '+(me.alive?'活着':'已出局'));
     if(wwHasBadge()&&wwSheriffP()===me)mine.push('👮 警长 · 票权 1.5');
@@ -54178,6 +54406,9 @@ function wwInfoHTML(){
     }else if(me.role==='awakenedguard'){
       var agInfo=w.awakenedGuardTarget&&Number(w.awakenedGuardDay)===Number(w.day)?wwPlayerByUid(w.awakenedGuardTarget):null;
       mine.push('觉醒守护：'+(agInfo?wwTag(agInfo):'今日未选择'));
+    }else if(me.role==='halfbreed'){
+      var hbInfo=me.halfbreedTarget?wwPlayerByUid(me.halfbreedTarget):null;
+      mine.push('榜样：'+(hbInfo?wwTag(hbInfo):'尚未选择')+' · 不知道榜样阵营 · 夜间不能刀人');
     }else if(me.role==='gravekeeper'){
       var gr=(me.check||[]).filter(function(c){return c.kind==='grave'}).map(function(c){var t=wwPlayerByUid(c.uid);return (t?wwTag(t):'?')+'='+(c.isWolf?'狼':'好人')}).join('，');
       mine.push('守墓查验：'+(gr||'还没有结果'));
@@ -54232,6 +54463,9 @@ function wwInfoHTML(){
   if(b.gargoyle)rules.push('石像鬼：狼人阵营。不与普通狼互认、不参加普通狼夜间刀人；每晚查验一名存活玩家的具体身份，普通狼全部出局后接刀。');
   if(b.nightmare)rules.push('梦魇：狼人阵营。每晚最先单独恐惧一人，使其本夜技能失效；不能连续两晚恐惧同一人，可空梦。随后与普通狼会合参加狼刀；首夜恐惧前不认识狼队友。');
   if(b.idiot)rules.push('白痴：被票翻牌免死，之后不能投票、不能再被票。');
+  if(b.halfbreed)rules.push('混血儿：首夜选择其他玩家作榜样，不直接知道阵营；榜样是狼则与狼同胜，榜样是好人则与好人同胜。不能刀人，屠民统计时算平民。常见打法是跳预言家并给榜样发金水，但是否跳看局势。');
+  if(w.board==='hun'||w.board==='blackdeath'||w.blackDeath)
+    rules.push('黑死病说明：这是预女猎白混可能出现的隐藏局。若局中实际没有狼人，法官会制造夜晚死亡；裁判屠民（包含混血儿）或屠神都获胜。任何玩家公开发言准确说出“黑死病”三个字即发起指控：真局所有玩家胜利，假局指控者赛后扣排位分。AI除非准备指控，不要随口说这三个字。');
   if(wwSheriffOn())rules.push('警长：票权 1.5，决定每天的发言顺序。');
   rules.push(w.count===12?'胜负（屠边）：狼人全出局则好人胜；村民全部出局或神职全部出局则狼人胜。同夜狼刀完成屠边且最后一狼被毒死时，按狼刀在先判狼人胜。':'胜负：狼人全出局则好人胜；狼人不少于好人则狼人胜。');
   if(!w.over)actions+='<button class="ghost" type="button" onclick="GAME.wwInfo(0);GAME.wwRewindOpen(1)">↶ 回溯夜晚</button>';
@@ -54317,6 +54551,10 @@ function wwHTML(){
       var agTop=w.awakenedGuardTarget&&Number(w.awakenedGuardDay)===Number(w.day)?wwPlayerByUid(w.awakenedGuardTarget):null;
       rb.push('守护 '+(agTop?wwTag(agTop):'未选'));
     }
+    else if(me.role==='halfbreed'){
+      var hbTop=me.halfbreedTarget?wwPlayerByUid(me.halfbreedTarget):null;
+      rb.push('榜样 '+(hbTop?wwTag(hbTop):'未选'));
+    }
     else if(me.role==='wolfbeauty')rb.push('魅惑 '+(wwWolfBeautyCurrentTarget(w)?wwTag(wwWolfBeautyCurrentTarget(w)):'未选'));
     else if(me.role==='awakenedwolfbeauty'){
       var awbTop=wwAwakenedWolfBeautyCharmActive(w)?wwPlayerByUid(w.awakenedWolfBeautyCharm.uid):null;
@@ -54360,7 +54598,7 @@ function wwHTML(){
      '</div>';
   /* ↓↓↓ 操作区 / 结算：紧跟在最新消息下面，不用再往上滑 ↓↓↓ */
   if(w.over){
-    h+='<div id="wwResultVerdict" class="gx-verdict ww-verdict '+(w.winner==='good'?'win':(w.winner==='wolf'?'lose':''))+'"><div class="gx-vbig">'+(w.winner==='good'?'好人获胜':(w.winner==='wolf'?'狼人获胜':'平局'))+'</div>'+
+    h+='<div id="wwResultVerdict" class="gx-verdict ww-verdict '+(w.winner==='good'||w.winner==='players'?'win':(w.winner==='wolf'||w.winner==='judge'?'lose':''))+'"><div class="gx-vbig">'+wwWinnerLabel(w.winner)+'</div>'+
        '<div class="gx-vsub">'+esc(w.endText||'')+'</div></div>';
     if((w.achUnlocks||[]).length)h+='<div class="gx-sec">本局解锁</div><div class="gx-card"><div class="gx-vs">'+w.achUnlocks.map(function(x){return '🏅 '+esc(x)}).join('<br>')+'</div></div>';
     /* 裁判正在首次复盘，或正在阅读 MVP 申诉时：在裁判卡片位置显示对应状态。 */
@@ -54385,7 +54623,7 @@ function wwHTML(){
       (wwHunterThoughtRows(w).length?'<button class="ghost" type="button" onclick="GAME.wwHunterThoughts()">🔫 查看猎人开枪思路</button>':'')+'</div>';
     h+=wwTransRow();
     h+='<div class="gx-sec">身份公开</div><div class="gx-card">'+
-       w.players.map(function(p){return '<div class="mq-pick"><b'+(wwIsWolf(p)?' style="color:#e05a52"':'')+'>'+esc(wwName(p))+'</b>'+wwBadgeMark(p)+(p.uid===w.mvpUid?'<span class="mvp-chip">'+wwUiIcon('trophy')+'MVP</span>':'')+'：'+wwRoleIcon(p.role)+' '+WW_ROLE_NAME[p.role]+' · '+(p.alive?'活到最后':'出局')+'</div>'}).join('')+'</div>';
+       w.players.map(function(p){return '<div class="mq-pick"><b'+(wwIsWolf(p)?' style="color:#e05a52"':'')+'>'+esc(wwName(p))+'</b>'+wwBadgeMark(p)+(p.uid===w.mvpUid?'<span class="mvp-chip">'+wwUiIcon('trophy')+'MVP</span>':'')+'：'+wwRoleIcon(p.role)+' '+WW_ROLE_NAME[p.role]+' · '+(p.alive?'活到最后':'出局')+(p.role==='halfbreed'?(' · '+esc(wwHalfbreedResultText(p,w))):'')+'</div>'}).join('')+'</div>';
     if((w.rec||[]).length)h+='<details class="gx-log"><summary>这局的行动记录（复盘）</summary><div class="gx-vs">'+w.rec.map(function(x,ri){
       return '<div class="ww-recln">'+esc(wwRecLine(x))+((x.tk&&wwTransparentOn()&&!/^(?:猎人|机械狼猎枪).*开枪带走/.test(String(x.t||'')))?wwThinkHTML('r'+ri,x.tk,'hist'):'')+'</div>';
     }).join('')+'</div></details>';
@@ -54603,7 +54841,7 @@ function wwHistHTML(rec){
      '<div class="gx-vol"><span>GAME LOG</span><i></i><span>WEREWOLF</span></div>'+
      '<div class="gx-title">狼人杀</div>'+
      '<div class="gx-sub">'+(rec.title?(esc(rec.title)+' · '):'')+esc(recWhen(rec.t))+' · '+(rec.mode==='watch'?'旁观局':'你参与了')+' · '+esc(String(rec.count||''))+' 人</div></div>';
-  h+='<div class="gx-verdict '+(rec.winner==='good'?'win':(rec.winner==='wolf'?'lose':''))+'"><div class="gx-vbig">'+(unfinished?'尚未结束':(rec.winner==='good'?'好人获胜':(rec.winner==='wolf'?'狼人获胜':'平局')))+'</div>'+
+  h+='<div class="gx-verdict '+(rec.winner==='good'||rec.winner==='players'?'win':(rec.winner==='wolf'||rec.winner==='judge'?'lose':''))+'"><div class="gx-vbig">'+(unfinished?'尚未结束':wwWinnerLabel(rec.winner))+'</div>'+
      '<div class="gx-vsub">'+esc(unfinished?(rec.spoiled?'已查看身份，本局不能继续':'身份已隐藏，避免继续游戏前被剧透'):(rec.endText||''))+'</div></div>';
   if((rec.achievements||[]).length)h+='<div class="gx-sec">本局成就</div><div class="gx-card"><div class="gx-vs">'+rec.achievements.map(function(x){return '🏅 '+esc(x)}).join('<br>')+'</div></div>';
   if(locked){
@@ -54644,7 +54882,7 @@ function wwHistHTML(rec){
   }
   var _wr=rec.wolfRoles||{};
   h+='<div class="gx-sec">身份公开</div><div class="gx-card">'+((rec.players||[]).map(function(p){
-    return '<div class="mq-pick"><b'+(wwIsWolf(p)?' style="color:#e05a52"':'')+'>'+esc((p.seq?p.seq+'号 · ':'')+p.name)+'</b>'+((rec.sheriffUid&&p.uid===rec.sheriffUid)?('<span class="ww-badge" title="警长">'+WW_IC_SHERIFF+'</span>'):'')+(p.uid===rec.mvp?'<span class="mvp-chip">'+wwUiIcon('trophy')+'MVP</span>':'')+'：'+wwRoleIcon(p.role)+' '+WW_ROLE_NAME[p.role]+' · '+(p.alive?'活到最后':'出局')+(_wr[p.uid]?(' · 狼队分工：'+esc(WW_WOLF_JOB_NAME[_wr[p.uid]]||_wr[p.uid])):'')+'</div>';
+    return '<div class="mq-pick"><b'+(wwIsWolf(p)?' style="color:#e05a52"':'')+'>'+esc((p.seq?p.seq+'号 · ':'')+p.name)+'</b>'+((rec.sheriffUid&&p.uid===rec.sheriffUid)?('<span class="ww-badge" title="警长">'+WW_IC_SHERIFF+'</span>'):'')+(p.uid===rec.mvp?'<span class="mvp-chip">'+wwUiIcon('trophy')+'MVP</span>':'')+'：'+wwRoleIcon(p.role)+' '+WW_ROLE_NAME[p.role]+' · '+(p.alive?'活到最后':'出局')+(p.role==='halfbreed'?(' · '+esc(wwHalfbreedResultText(p,rec))):'')+(_wr[p.uid]?(' · 狼队分工：'+esc(WW_WOLF_JOB_NAME[_wr[p.uid]]||_wr[p.uid])):'')+'</div>';
   }).join(''))+'</div>';
   if((rec.rec||[]).length)h+='<details class="gx-log"><summary>行动记录（复盘）</summary><div class="gx-vs">'+rec.rec.map(function(x,ri){
     return '<div class="ww-recln">'+esc(wwRecLine(x))+((x.tk&&wwTransparentOn()&&!/^(?:猎人|机械狼猎枪).*开枪带走/.test(String(x.t||'')))?wwThinkHTML('hr'+ri,x.tk,'hist'):'')+'</div>';
@@ -55410,7 +55648,7 @@ function shareSum(r){
   if(r.game==='tad')return '玩了 '+(((r.log)||[]).length)+' 个回合 · 口味：'+(r.tone||'轻松');
   if(r.game==='mq')return '最懂你的是：'+(r.topName||'')+'（'+(r.topScore||0)+'/'+(((r.qs)||[]).length)+'）';
   if(r.game==='dg')return '你画的是：'+(r.answer||'');
-  if(r.game==='ww')return '结果：'+(r.winner==='good'?'好人获胜':(r.winner==='wolf'?'狼人获胜':'平局'))+
+  if(r.game==='ww')return '结果：'+wwWinnerLabel(r.winner)+
     '\n狼人：'+((r.players||[]).filter(function(p){return p.role==='wolf'||p.role==='wolfbeauty'||p.role==='awakenedwolfbeauty'||p.role==='wolfking'||p.role==='wolfkingdeath'||p.role==='scarletwolfking'||p.role==='mechanicwolf'||p.role==='maskwolf'||p.role==='gargoyle'||p.role==='nightmare'}).map(function(p){return p.name}).join('、'));
   return recSub(r);
 }
@@ -55554,7 +55792,7 @@ function shareRecText(r,mine,cid,roamView){
   }else if(r.game==='ww'){
     L.push('【游戏战绩 · 狼人杀】'+when+'（'+(r.mode==='watch'?'旁观局':(mine?'你在局中':'我参与了'))+' · '+(r.count||'')+' 人局）');
     L.push('（玩法：天黑时狼人刀人、预言家验人、女巫用药；天亮宣布死讯、轮流发言、投票放逐。狼人全出局＝好人赢；狼人数量不少于好人＝狼人赢）');
-    L.push('结果：'+(r.winner==='good'?'好人获胜':(r.winner==='wolf'?'狼人获胜':'平局'))+'。'+(r.endText||''));
+    L.push('结果：'+wwWinnerLabel(r.winner)+'。'+(r.endText||''));
     if(r.judge)L.push('赛后复盘：'+String(r.judge||'').replace(/\n+/g,' '));   /* 【改】不再掐到 240 字 */
     L.push('身份：'+((r.players||[]).map(function(p){return (p.seq?(p.seq+'号·'):'')+p.name+'='+WW_ROLE_NAME[p.role]+(p.alive?'':'（出局）')}).join('、')));
     /* 【改】夜间行动里那句「（当晚各自的想法：…）」是狼队的私房话（等于思考链），不发给她分享的角色 */
@@ -57247,6 +57485,7 @@ window.GAME={
   /* 【新·皮肤】右上角「设置」浮层开关；关掉时把记下的滚动位置清掉（下次打开从顶部开始） */
   wwCfg:function(on){var w=V.ww;if(!w)return;w.cfgOpen=!!on;w.cfgScroll=0;render(false)},   /* 每次打开都从顶部开始，标题不会被滚没 */
   wwBoardSet:function(bd){var w=V.ww;w.board=wwBoardSafe(bd);w.pick='random';render(false)},
+  wwBlackDeathRate:function(n){var w=V.ww;if(!w)return;w.blackDeathRate=Math.max(0,Math.min(100,parseInt(n,10)||0));render(false)},
   wwBoom:function(){wwKingUserBoom()},
   wwTeamSelfBoom:function(uid){wwTeamSelfBoomStart(uid)},
   wwKnightStart:function(){wwKnightUserStart()},
