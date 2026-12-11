@@ -16721,6 +16721,12 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-11 · 准备页黑死病状态残留】
+狼人杀修复了准备页在所有板子下面都显示“黑死病”的问题。上一局实际抽到隐藏黑死病后留下的内部标记，不会再带到切板子、切人数、载入预设或重新进入准备页的新配置里；明确选择“黑死病”板子时仍会正常显示，预女猎白混的概率设置也仍然只在开局时决定本局是否隐藏为黑死病。
+
+【最近更新 · 2026-12-11 · 黑死病两人残局与无票型】
+黑死病只剩两名玩家时会立即判隐藏法官胜利，不再进入发言和投票，避免“场上两人还能继续”直接暴露隐藏板。投票流程现在会先检查是否存在合法票型；没有玩家能投给他人时不会启动 AI 投票，也不会把“投票记录不完整”继续当成普通无人出局。黑死病最后三人阶段会加载终局核验卡：普通轮次仍不能乱提，但如果人数和屠边规则已经证明常规预女猎白混不可能继续，AI 必须认真处理这个硬矛盾并可以明确说“黑死病”，不能用“不该乱猜隐藏板”把自己劝退。
+
 【最近更新 · 2026-12-11 · 竞选空响应与混血儿起跳】
 狼人杀修复了竞选发言偶发显示“这轮没发言”的问题：接口没有返回公开正文时，程序不会再把它当成已发言或推进到下一位；竞选发言会先绕过原话检索工具并用更短的真实请求重试，仍失败就停在当前座位、保留续局进度并显示可重试的错误，不再生成保底台词或占位发言。预女猎白混与黑死病里的混血儿第一天强制上警，竞选时必须起跳预言家/通灵师并优先给榜样发金水，且竞选阶段不能主动退水，避免场上过早出现“单边预就是黑死病”的破绽。
 
@@ -17238,7 +17244,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=221;  /* 221：竞选空响应与混血儿强制起跳 */
+const GUIDE_VER=223;  /* 223：准备页黑死病状态残留 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -36949,7 +36955,15 @@ function wwBoardLine(){
 }
 function wwBlackDeathSpeechRuleText(w){
   if(!w||(w.board!=='hun'&&w.board!=='blackdeath'&&!w.blackDeath))return '';
-  return '【黑死病发言禁忌】除非你已经决定公开发起“黑死病”指控，否则不要在任何公开发言里写出“黑死病”三个字，也不要引用规则说明后再带出这三个字；用“隐藏板子、异常局”等说法代替。只有准备指控时才直接说“黑死病”。';
+  var alive=wwAlive();
+  var text='【黑死病发言边界】普通轮次不要随口说“黑死病”，也不要用“感觉不正常、最近找不到狼”当指控理由。'+
+    '但如果你已经按人数、公开出局和屠边条件核对完，并得出常规预女猎白混已经不可能继续，这就是规则层面的终局矛盾；此时不要用“我不该乱猜隐藏板”把自己劝退，应明确说“我发起黑死病指控：黑死病”并给出人数或屠边上的硬推理。只有准备这样指控时才直接说这三个字。';
+  if(alive.length<=3){
+    text+='\n【黑死病终局核验】现在只剩 '+alive.length+' 人。先检查普通四狼局是否还能成立：'+
+      '如果所有正常狼位都已被公开事实排除，或人数与屠边规则已经不可能让普通预女猎白混继续，就必须把它当硬矛盾处理，明确发起黑死病指控；'+
+      '如果能排出符合规则的正常狼位，就仍然不能乱说这三个字。';
+  }
+  return text;
 }
 function wwScarletMarkUids(w){
   var seen={},out=[];
@@ -48973,9 +48987,10 @@ function wwCheckOver(){
     var bdGods=alive.filter(function(p){return ['seer','witch','hunter','idiot'].indexOf(String(p.role||''))>=0}).length;
     var bdNoVillagers=bdVillagers===0;
     var bdNoGods=bdGods===0;
-    if(!alive.length||bdNoVillagers||bdNoGods){
+    var bdFinalPair=alive.length===2;
+    if(!alive.length||bdFinalPair||bdNoVillagers||bdNoGods){
       w.over=true;w.winner='judge';w.blackDeathWinner='judge';
-      w.endText=(!alive.length?'场上无人存活':(bdNoVillagers?'所有村民侧玩家已出局':'所有神职已出局'))+' —— 黑死病法官胜利。';
+      w.endText=(!alive.length?'场上无人存活':(bdFinalPair?'场上只剩两名玩家，普通预女猎白混按屠边规则已不可能继续':(bdNoVillagers?'所有村民侧玩家已出局':'所有神职已出局')))+' —— 黑死病法官胜利。';
       return true;
     }
     return false;
@@ -49215,11 +49230,22 @@ async function wwDoVote(voters,targets){
   wwReconcileAwakenedKnightDeaths(w);
   voters=(voters||[]).filter(function(p){return p&&p.alive&&!(w.awakenedKnightDead&&w.awakenedKnightDead[p.uid])});
   targets=(targets||[]).filter(function(p){return p&&p.alive&&!(w.awakenedKnightDead&&w.awakenedKnightDead[p.uid])});
+  if(wwCheckOver())return {ok:false,ended:true,message:'对局已经结束，不再投票。'};
+  voters=voters.filter(function(v){
+    return targets.some(function(x){return x&&x!==v});
+  });
   await wwScribeTick(w,'before-vote');
-  if(wwStaleG(gen)||wwAbort())return;
+  if(wwStaleG(gen)||wwAbort())return {ok:false,aborted:true,message:'投票已中止。'};
   w.dayStage='vote';
   w.votes={};w.voteMode='';w.votePick=null;w.voteHit='';w.votePool=[];w.voteLeft=0;
   w.msg='';                      /* 清掉上一次发言留下的"正在发言…"，别和投票状态叠在一起 */
+  if(!voters.length){
+    var noBallot='本轮没有可成立的合法票型：没有玩家能投给自己以外的存活目标。';
+    w.log.push({k:'sys',text:noBallot});
+    w.msg=noBallot;
+    render(true);
+    return {ok:false,noBallot:true,message:noBallot};
+  }
   var me=(voters||[]).filter(function(p){return p&&p.alive&&p.isUser})[0]||null;
   var ai=(voters||[]).filter(function(p){return p&&p.alive&&!p.isUser});
   w._voteExpected=(voters||[]).filter(function(p){return p&&p.alive}).map(function(p){return p.uid});
@@ -49281,15 +49307,17 @@ async function wwDoVote(voters,targets){
   });
   var missing=(w._voteExpected||[]).filter(function(uid){return !w.votes[uid]}).map(wwPlayerByUid).filter(Boolean);
   if(missing.length){
-    w.log.push({k:'sys',text:'投票记录不完整：'+missing.map(wwTag).join('、')+' 没有有效票，本轮暂停结算。'});
+    var missingText='投票记录不完整：'+missing.map(wwTag).join('、')+' 没有有效票，本轮暂停结算。';
+    w.log.push({k:'sys',text:missingText});
     w.msg='投票记录不完整，本轮没有结算。';
     render(true);
-    return false;
+    return {ok:false,noBallot:false,message:missingText};
   }
   w.voteMode='';w.votePick=null;w.voteHit='';w.votePool=[];w.voteLeft=0;
-  if(wwAbort())return;
+  if(wwAbort())return {ok:false,aborted:true,message:'投票已中止。'};
   render(true);
   wwAnnounceVotes();
+  return {ok:true};
 }
 /* 投完一起公布：把「投给同一个人」的票并成一条，像「1号、2号 投给了 3号」 */
 function wwAnnounceVotes(){
@@ -51678,8 +51706,12 @@ async function wwDay(){
     }
   }
   /* 投票 → 平票就 PK */
-  await wwDoVote(wwVotable(),wwVotable());
+  var voteResult=await wwDoVote(wwVotable(),wwVotable());
   if(wwStaleG(gen))return;
+  if(!voteResult||voteResult.ok!==true){
+    if(w.over||wwCheckOver())return;
+    throw new Error((voteResult&&voteResult.message)||'本轮投票没有形成有效结果，已停住，没有进入下一夜。');
+  }
   var top=wwTallyTop(),ex=top.list.length===1?wwPlayerByUid(top.list[0]):null;
   if(ex&&ex.alive){
     await wwExile(ex);
@@ -51721,8 +51753,12 @@ async function wwDay(){
         if(wwStaleG(gen)||wwDayCut())return;
         if(wwCheckOver())return;
       }
-      await wwDoVote(rest,pk);      /* 其他人重投，而且只能投 PK 的这几个人 */
+      var pkVoteResult=await wwDoVote(rest,pk);      /* 其他人重投，而且只能投 PK 的这几个人 */
       if(wwStaleG(gen))return;
+      if(!pkVoteResult||pkVoteResult.ok!==true){
+        if(w.over||wwCheckOver())return;
+        throw new Error((pkVoteResult&&pkVoteResult.message)||'PK 重投没有形成有效结果，已停住，没有进入下一夜。');
+      }
       var top2=wwTallyTop(),ex2=top2.list.length===1?wwPlayerByUid(top2.list[0]):null;
       if(ex2&&ex2.alive)await wwExile(ex2);
       else{w.log.push({k:'vote',text:'再 PK 仍平票，本轮无人出局。'});render(true)}
@@ -53602,6 +53638,7 @@ function wwSnapSetup(){
 function wwApplySetup(p){
   if(!p)return;
   var w=V.ww;
+  w.blackDeath=false;                    /* 预设只保存公开配置，不继承上一局实际抽中的隐藏板子 */
   w.table=(p.table==='face')?'face':'online';
   var n=parseInt(p.count,10);
   w.count=(WW_COUNTS.indexOf(n)>=0)?n:w.count;
@@ -54535,7 +54572,7 @@ function wwInfoHTML(){
   if(b.idiot)rules.push('白痴：被票翻牌免死，之后不能投票、不能再被票。');
   if(b.halfbreed)rules.push('混血儿：首夜选择其他玩家作榜样，不直接知道阵营；榜样是狼则与狼同胜，榜样是好人则与好人同胜。不能刀人，屠民统计时算平民。有警长时第一天必须上警，竞选必须跳预言家并优先给榜样发金水，不能主动退水；后续轮次是否继续伪装再看局势。');
   if(w.board==='hun'||w.board==='blackdeath'||w.blackDeath)
-    rules.push('黑死病说明：这是预女猎白混可能出现的隐藏局。若局中实际没有狼人，法官会制造夜晚死亡；裁判屠民（包含混血儿）或屠神都获胜。任何玩家公开发言准确说出“黑死病”三个字即发起指控：真局所有玩家胜利，假局指控者赛后扣排位分。AI除非准备指控，不要随口说这三个字。');
+    rules.push('黑死病说明：这是预女猎白混可能出现的隐藏局。若局中实际没有狼人，法官会制造夜晚死亡；裁判屠民（包含混血儿）或屠神都获胜。场上只剩两名玩家时也会直接判黑死病法官胜利，不再进入发言和投票。任何玩家公开发言准确说出“黑死病”三个字即发起指控：真局所有玩家胜利，假局指控者赛后扣排位分。AI除非准备指控，不要随口说这三个字。');
   if(wwSheriffOn())rules.push('警长：票权 1.5，决定每天的发言顺序。');
   rules.push(w.count===12?'胜负（屠边）：狼人全出局则好人胜；村民全部出局或神职全部出局则狼人胜。同夜狼刀完成屠边且最后一狼被毒死时，按狼刀在先判狼人胜。':'胜负：狼人全出局则好人胜；狼人不少于好人则狼人胜。');
   if(!w.over)actions+='<button class="ghost" type="button" onclick="GAME.wwInfo(0);GAME.wwRewindOpen(1)">↶ 回溯夜晚</button>';
@@ -57307,6 +57344,7 @@ window.GAME={
   /* 狼人杀 */
   wwSetup:function(){
     V.view='wwSetup';
+    try{V.ww.blackDeath=false}catch(e){}  /* 新准备页不继承上一局实际抽中的隐藏黑死病 */
     try{V.ww.inviteFrom='';V.ww.inviteId=''}catch(e){}   /* 【新】从大厅正常进来的局不算「邀请局」 */
     /* 【新】有存过的默认预设就套用它；人数上限放开到 12（人数够不够交给开局前的检查去提示） */
     try{var dp=wwDefaultPreset();if(dp)wwApplySetup(dp)}catch(e){}
@@ -57374,6 +57412,7 @@ window.GAME={
   wwCount:function(n){
     var w=V.ww;
     w.count=(WW_COUNTS.indexOf(parseInt(n,10))>=0)?parseInt(n,10):7;
+    w.blackDeath=false;                   /* 人数变化后按新板子预览，不沿用上一局隐藏状态 */
     var bd=wwBoard(w.count);
     if(w.pick!=='random'&&!(bd[w.pick]>0))w.pick='random';   /* 新人数里没有这个身份就自动回到随机 */
     render(false);
@@ -57554,7 +57593,7 @@ window.GAME={
   wwSheriffSet:function(on){var w=V.ww;w.sheriff=!!on;render(false)},
   /* 【新·皮肤】右上角「设置」浮层开关；关掉时把记下的滚动位置清掉（下次打开从顶部开始） */
   wwCfg:function(on){var w=V.ww;if(!w)return;w.cfgOpen=!!on;w.cfgScroll=0;render(false)},   /* 每次打开都从顶部开始，标题不会被滚没 */
-  wwBoardSet:function(bd){var w=V.ww;w.board=wwBoardSafe(bd);w.pick='random';render(false)},
+  wwBoardSet:function(bd){var w=V.ww;w.board=wwBoardSafe(bd);w.blackDeath=false;w.pick='random';render(false)},
   wwBlackDeathRate:function(n){var w=V.ww;if(!w)return;w.blackDeathRate=Math.max(0,Math.min(100,parseInt(n,10)||0));render(false)},
   wwBoom:function(){wwKingUserBoom()},
   wwTeamSelfBoom:function(uid){wwTeamSelfBoomStart(uid)},
