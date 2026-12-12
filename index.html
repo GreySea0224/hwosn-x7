@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-12 · 起跳顺位修复与排行榜分享】
+狼人杀修复了上警起跳位置卡把“后面尚未发言的候选人”漏掉的问题。现在判断某人是第几位起跳、后面还有多少人对跳机会时，会按竞选开始时已经固定的完整上警顺序计算，不再只看当时已经说过话的人，避免把靠前起跳误写成“2/2位、末置位”。排行榜玩家姓名后不再显示“角色/NPC”等身份类型；排行榜底部新增“分享给角色”，可以选择一名非私密角色，把排位分、站边率、票准率及样本不足说明做成精简摘要放进她的聊天输入框，用户可以补话后一起发送。
+
 【最近更新 · 2026-12-12 · 票准率】
 狼人杀排行榜新增“票准率”页，只统计玩家属于好人阵营时投出的有效放逐票：投给狼人阵营算投中，混血儿按榜样的真实阵营判断是好人侧还是狼人侧，狼人自己的票不统计。弃票不统计；黑死病局没有狼，不纳入票准率。首轮和 PK 重投的每张实际有效票各算一次。至少投出5张有效票才参与正式排名，不足5张的玩家放在榜单下方“样本不足·不参与排名”区域，不占名次也不获得奖牌。旧对局会从公开投票记录自动回溯，无法确认投票人或真实阵营的旧局安全跳过，重复扫描不会重复累计；排位分和站边率不受影响。
 
@@ -17274,7 +17277,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=233;  /* 233：票准率 */
+const GUIDE_VER=234;  /* 234：起跳顺位修复与排行榜分享 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -39277,6 +39280,14 @@ function wwRoleClaimOpportunityData(w,role,p){
     (wwSpeechOrderList().list||[]).forEach(function(q){
       if(q&&!seen[q.uid]){seen[q.uid]=1;order.push(q)}
     });
+  }else if(campaign&&(w.policeOrder||[]).length){
+    /* 竞选顺序一开始就已经固定。判断起跳窗口必须看完整顺序，
+       不能只数当时已经说完的人，否则后置尚未发言者会被全部漏掉。 */
+    var original=(w.policeOrder||[]).concat(w.policeAll||[]);
+    original.forEach(function(uid){
+      var q=(w.players||[]).filter(function(x){return x&&x.uid===uid})[0]||null;
+      if(q&&!seen[q.uid]){seen[q.uid]=1;order.push(q)}
+    });
   }else{
     baseRows.forEach(function(r){
       if(r&&r.p&&!seen[r.uid]){seen[r.uid]=1;order.push(r.p)}
@@ -54755,6 +54766,86 @@ function wwRankPointsLabel(n){
   n=Math.round(Number(n)||0);
   return n>0?('+'+n):String(n);
 }
+function wwRankShareText(){
+  var s=wwRankLoad();
+  var list=Object.keys(s.players).map(function(k){
+    var e=Object.assign({},s.players[k],{key:k});
+    var view=wwRankEntryView(e);
+    e._name=String(view.emoji?view.emoji+' ':'')+String(view.name||'玩家');
+    return e;
+  });
+  var L=['【狼人杀排行榜】',''];
+  var points=list.slice().sort(function(a,b){
+    return (Number(b.points)||0)-(Number(a.points)||0)||
+      (Number(b.wins)||0)-(Number(a.wins)||0)||
+      (Number(b.games)||0)-(Number(a.games)||0)||
+      (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+  });
+  L.push('排位分');
+  if(points.length){
+    points.forEach(function(e,i){
+      L.push((i+1)+'. '+e._name+'：'+wwRankPointsLabel(e.points)+'分 · '+
+        (Number(e.games)||0)+'场'+(Number(e.wins)||0)+'胜');
+    });
+  }else L.push('暂无数据');
+  function metricSection(title,sm,hits,total,unit){
+    var ranked=list.filter(function(e){return (Number(e[total])||0)>=sm});
+    var small=list.filter(function(e){return (Number(e[total])||0)>0&&(Number(e[total])||0)<sm});
+    ranked.sort(function(a,b){
+      var at=Number(a[total])||0,bt=Number(b[total])||0;
+      var ar=at?(Number(a[hits])||0)*100/at:-1,br=bt?(Number(b[hits])||0)*100/bt:-1;
+      return br-ar||bt-at||(Number(b.points)||0)-(Number(a.points)||0)||
+        (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+    });
+    L.push('',title);
+    if(ranked.length){
+      ranked.forEach(function(e,i){
+        var n=Number(e[total])||0,h=Number(e[hits])||0,r=n?Math.round(h*100/n):0;
+        L.push((i+1)+'. '+e._name+'：'+r+'%（'+h+'/'+n+' '+unit+'）');
+      });
+    }else L.push('暂无达到样本门槛的玩家');
+    if(small.length){
+      small.sort(function(a,b){return (Number(b[total])||0)-(Number(a[total])||0)});
+      L.push('样本不足：'+small.map(function(e){
+        var n=Number(e[total])||0,h=Number(e[hits])||0,r=n?Math.round(h*100/n):0;
+        return e._name+' '+r+'%（'+h+'/'+n+' '+unit+'）';
+      }).join('；'));
+    }
+  }
+  metricSection('站边率（至少3个有效局）',3,'standCorrect','standGames','局');
+  metricSection('票准率（至少5张有效票）',5,'voteHits','voteSamples','票');
+  L.push('','说明：站边率只算好人有效警长票；票准率只算好人有效放逐票，黑死病局不计。');
+  return L.join('\n');
+}
+function wwRankSharePick(){
+  var list=(chars||[]).filter(function(c){return c&&c.id&&!c.priv});
+  var h='<div class="ttl">分享排行榜给角色</div>';
+  if(!list.length){
+    h+='<p class="dim" style="font-size:13px">没有可直接聊天的角色。请先创建角色，或先解锁私密角色。</p>';
+  }else{
+    h+='<div style="max-height:56vh;overflow:auto">';
+    list.forEach(function(c){
+      h+='<div class="fic-li" style="cursor:pointer" onclick="GAME.wwRankShareTo(\''+esc(c.id)+'\')">'+
+        '<div style="width:32px;text-align:center;font-size:24px">'+esc(c.emoji||'🐋')+'</div>'+
+        '<div class="fic-lm"><div class="fic-lt">'+esc(c.name||'未命名角色')+'</div>'+
+        '<div class="fic-ld">把排行榜摘要放进她的聊天</div></div>'+
+        '<button class="ghost" type="button" onclick="event.stopPropagation();GAME.wwRankShareTo(\''+esc(c.id)+'\')">分享</button></div>';
+    });
+    h+='</div>';
+  }
+  h+='<div class="row" style="margin-top:10px"><button class="ghost col" onclick="closeSheet()">取消</button></div>';
+  try{sheetOnly(h)}catch(e){try{showSheet(h)}catch(e2){}}
+}
+function wwRankShareTo(cid){
+  var c=(chars||[]).filter(function(x){return x&&x.id===cid})[0]||null;
+  if(!c)return toast('这个角色找不到了');
+  if(c.priv)return toast('请先在角色页解锁私密角色');
+  var text=wwRankShareText();
+  try{if(V.ww)V.ww.rankOpen=false}catch(e){}
+  loadChar(c.id);
+  attachTextFile({name:'狼人杀排行榜',size:text.length,type:'排行榜摘要',kind:'text',text:text},
+    '','排行榜摘要已附上，写完想说的话点发送');
+}
 function wwRankHTML(){
   var w=V.ww;
   if(!w||!w.rankOpen)return '';
@@ -54823,7 +54914,7 @@ function wwRankHTML(){
       '<div style="display:flex;align-items:center;gap:10px">'+
         '<b style="width:30px;text-align:center;font-size:16px;color:var(--acc)">'+esc(String(rankText))+'</b>'+
         '<div style="flex:1;min-width:0"><b style="display:block;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v.emoji+' '+v.name+(isMe?'（你）':''))+'</b>'+
-          '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span>'+
+          '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜</span>'+
           '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(statOn?'var(--acc)':'var(--dim)')+'">'+statText+(smallRow?' · 样本不足，不参与排名':'')+'</span></div>'+
         '<b style="font-size:18px;color:'+((Number(e.points)||0)>=0?'#58d58d':'#e0776c')+'">'+wwRankPointsLabel(e.points)+'</b>'+
       '</div></div>';
@@ -54847,7 +54938,8 @@ function wwRankHTML(){
       h+='</div>';
     }
   }
-  h+='<div class="gx-row"><button class="ghost" type="button" onclick="GAME.wwRank(0)">关闭</button></div></div></div>';
+  h+='<div class="gx-row"><button class="pri" type="button" onclick="GAME.wwRankSharePick()">分享给角色</button>'+
+    '<button class="ghost" type="button" onclick="GAME.wwRank(0)">关闭</button></div></div></div>';
   return h;
 }
 function wwRankMatchHTML(rank){
@@ -58095,6 +58187,8 @@ window.GAME={
     w.rankSort=mode==='stand'?'stand':(mode==='vote'?'vote':'points');
     render(false);
   },
+  wwRankSharePick:function(){return wwRankSharePick()},
+  wwRankShareTo:function(cid){return wwRankShareTo(cid)},
   wwProfileTab:function(tab){
     var w=V.ww;if(!w||!w.profileOpen)return;
     w.profileTab=(tab==='achievements')?'achievements':'overview';render(false);
