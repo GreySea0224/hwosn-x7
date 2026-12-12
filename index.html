@@ -16716,10 +16716,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-  最后更新：2026-12-11 */
+  最后更新：2026-12-12 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-12 · 票准率】
+狼人杀排行榜新增“票准率”页，只统计玩家属于好人阵营时投出的有效放逐票：投给狼人阵营算投中，混血儿按榜样的真实阵营判断是好人侧还是狼人侧，狼人自己的票不统计。弃票不统计；黑死病局没有狼，不纳入票准率。首轮和 PK 重投的每张实际有效票各算一次。至少投出5张有效票才参与正式排名，不足5张的玩家放在榜单下方“样本不足·不参与排名”区域，不占名次也不获得奖牌。旧对局会从公开投票记录自动回溯，无法确认投票人或真实阵营的旧局安全跳过，重复扫描不会重复累计；排位分和站边率不受影响。
 
 【最近更新 · 2026-12-12 · 站边率入围门槛】
 狼人杀排行榜的站边率现在至少需要3个有效局才参与正式排名。不足3局或没有有效站边数据的玩家仍会在榜单下方“样本不足·不参与排名”区域显示站边率、站对次数和积分，但不会占用名次或获得前三名奖牌；排位分榜不受影响，仍按积分显示所有玩家。
@@ -17271,7 +17274,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=232;  /* 232：站边率入围门槛 */
+const GUIDE_VER=233;  /* 233：票准率 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -31376,7 +31379,7 @@ var LS_WWRANK='wh_wwrank';
 var WW_RANK_WIN_POINTS=[20,16,12,10,8,7,6,5,4,3,2,1];
 var WW_RANK_LOSE_POINTS=[0,-4,-8,-10,-12,-14,-16,-18,-20,-22,-24,-26];
 function wwRankBlank(){
-  return {v:2,players:{},matches:{},standBackfillV:2,updatedAt:0};
+  return {v:3,players:{},matches:{},standBackfillV:2,voteBackfillV:1,updatedAt:0};
 }
 function wwRankPlayerKey(p){
   if(!p)return 'seat:unknown';
@@ -31409,6 +31412,8 @@ function wwRankLoad(){
     x.wins=Math.max(0,Math.min(x.games,Number(x.wins)||0));
     x.standGames=Math.max(0,Number(x.standGames)||0);
     x.standCorrect=Math.max(0,Math.min(x.standGames,Number(x.standCorrect)||0));
+    x.voteSamples=Math.max(0,Number(x.voteSamples)||0);
+    x.voteHits=Math.max(0,Math.min(x.voteSamples,Number(x.voteHits)||0));
     x.updatedAt=Number(x.updatedAt)||0;
     s.players[k]=x;
   });
@@ -31416,7 +31421,7 @@ function wwRankLoad(){
 }
 function wwRankSave(s){
   if(!s)return;
-  s.v=2;
+  s.v=3;
   s.updatedAt=Date.now();
   try{save(LS_WWRANK,s)}catch(e){}
   try{if(typeof scheduleBackup==='function')scheduleBackup()}catch(e){}
@@ -31426,6 +31431,16 @@ function wwRankStandGoodSide(p,byUid){
   if(p.role!=='halfbreed')return true;
   var target=p.halfbreedTarget?byUid[p.halfbreedTarget]:null;
   return !!(target&&target.role&&!wwCareerRoleIsWolf(target.role));
+}
+function wwRankVoteWolfSide(p,byUid,seen){
+  if(!p||!p.role)return false;
+  if(wwCareerRoleIsWolf(p.role))return true;
+  if(p.role!=='halfbreed')return false;
+  seen=seen||{};
+  if(seen[p.uid])return false;
+  seen[p.uid]=1;
+  var target=p.halfbreedTarget?byUid[p.halfbreedTarget]:null;
+  return !!(target&&wwRankVoteWolfSide(target,byUid,seen));
 }
 function wwRankStandRowsFromRecord(rec){
   if(!rec||rec.game!=='ww')return [];
@@ -31525,19 +31540,74 @@ function wwRankStandApplyToState(s,rec,rows){
   });
   return match.standRows;
 }
+function wwRankVoteRowsFromRecord(rec){
+  if(!rec||rec.game!=='ww'||rec.blackDeath||rec.board==='blackdeath'||rec.winner==='judge')return [];
+  var players=rec.players||[],byUid={},bySeq={};
+  players.forEach(function(p){
+    if(!p)return;
+    byUid[p.uid]=p;if(p.seq)bySeq[Number(p.seq)]=p;
+  });
+  var rows=[];
+  wwVoteHistoryRows(rec).forEach(function(v){
+    var voter=bySeq[Number(v.voter)],target=bySeq[Number(v.target)];
+    if(!voter||!target||!voter.role||!target.role)return;
+    if(wwRankVoteWolfSide(voter,byUid,{}))return;
+    var key=wwRankPlayerKey(voter);
+    rows.push({key:key,kind:wwRankPlayerKind(key,voter),name:String(voter.name||'玩家'),emoji:String(voter.emoji||''),
+      role:String(voter.role||''),day:Number(v.day)||0,voterSeq:Number(v.voter)||0,targetSeq:Number(v.target)||0,
+      hit:wwRankVoteWolfSide(target,byUid,{})});
+  });
+  return rows;
+}
+function wwRankVoteApplyToState(s,rec,rows){
+  if(!s||!rec)return [];
+  rows=Array.isArray(rows)?rows:[];
+  var key=String(rec.matchId||rec.id||'');
+  if(!key)return [];
+  var old=s.matches[key]||null;
+  (old&&Array.isArray(old.voteRows)?old.voteRows:[]).forEach(function(a){
+    var x=s.players[a.key];if(!x)return;
+    x.voteSamples=Math.max(0,(Number(x.voteSamples)||0)-1);
+    x.voteHits=Math.max(0,Math.min(x.voteSamples,(Number(x.voteHits)||0)-(a.hit?1:0)));
+  });
+  rows.forEach(function(a){
+    var x=s.players[a.key]||(s.players[a.key]={key:a.key,kind:a.kind||'seat',name:a.name||'玩家',emoji:a.emoji||'',points:0,games:0,wins:0,standGames:0,standCorrect:0,voteSamples:0,voteHits:0,updatedAt:0});
+    if(a.name)x.name=a.name;if(a.emoji)x.emoji=a.emoji;if(a.kind)x.kind=a.kind;
+    x.voteSamples=(Number(x.voteSamples)||0)+1;
+    if(a.hit)x.voteHits=(Number(x.voteHits)||0)+1;
+    x.updatedAt=Date.now();
+  });
+  var match=old||{v:1,matchId:key,recordId:String(rec.id||''),at:Number(rec.t)||Date.now(),win:[],lose:[],awards:[]};
+  match.voteRows=rows.map(function(a){return Object.assign({},a)});
+  match.voteV=1;
+  match.recordId=String(rec.id||match.recordId||'');
+  match.at=Number(rec.t)||Number(match.at)||Date.now();
+  s.matches[key]=match;
+  Object.keys(s.players).forEach(function(k){
+    var x=s.players[k];
+    x.voteSamples=Math.max(0,Number(x.voteSamples)||0);
+    x.voteHits=Math.max(0,Math.min(x.voteSamples,Number(x.voteHits)||0));
+  });
+  return match.voteRows;
+}
 function wwRankBackfillStand(){
-  var s=wwRankLoad(),list=[],eligible=0,votes=0;
+  var s=wwRankLoad(),list=[],eligible=0,votes=0,voteGames=0,voteSamples=0;
   try{list=recStore()||[]}catch(e){}
   list.forEach(function(rec){
     if(!rec||rec.game!=='ww'||!(rec.finished||rec.winner||rec.endText))return;
     var rows=wwRankStandRowsFromRecord(rec);
     wwRankStandApplyToState(s,rec,rows);
+    var voteRows=wwRankVoteRowsFromRecord(rec);
+    wwRankVoteApplyToState(s,rec,voteRows);
     if(rows.length){eligible++;votes+=rows.length}
+    if(voteRows.length){voteGames++;voteSamples+=voteRows.length}
   });
-  s.v=2;s.standBackfillV=2;s.standBackfillAt=Date.now();
+  s.v=3;s.standBackfillV=2;s.standBackfillAt=Date.now();
+  s.voteBackfillV=1;s.voteBackfillAt=Date.now();
   s.standBackfillGames=eligible;s.standBackfillVotes=votes;
+  s.voteBackfillGames=voteGames;s.voteBackfillSamples=voteSamples;
   wwRankSave(s);
-  return {games:eligible,votes:votes};
+  return {games:eligible,votes:votes,voteGames:voteGames,voteSamples:voteSamples};
 }
 function wwRankPlayerBySeq(players,seq){
   for(var i=0;i<(players||[]).length;i++){
@@ -31646,7 +31716,7 @@ function wwRankApplyRecord(rec,txt){
   if(!next)return null;
   var s=wwRankLoad(),key=next.matchId||('record:'+rec.id),old=s.matches[key]||null;
   function player(key,name,kind,emoji){
-    var x=s.players[key]||(s.players[key]={key:key,kind:kind||'seat',name:name||'玩家',emoji:emoji||'',points:0,games:0,wins:0,standGames:0,standCorrect:0,updatedAt:0});
+    var x=s.players[key]||(s.players[key]={key:key,kind:kind||'seat',name:name||'玩家',emoji:emoji||'',points:0,games:0,wins:0,standGames:0,standCorrect:0,voteSamples:0,voteHits:0,updatedAt:0});
     if(name)x.name=name;
     if(emoji)x.emoji=emoji;
     x.kind=kind||x.kind||'seat';
@@ -31678,8 +31748,11 @@ function wwRankApplyRecord(rec,txt){
     x.wins=Math.max(0,Math.min(x.games,Number(x.wins)||0));
     x.standGames=Math.max(0,Number(x.standGames)||0);
     x.standCorrect=Math.max(0,Math.min(x.standGames,Number(x.standCorrect)||0));
+    x.voteSamples=Math.max(0,Number(x.voteSamples)||0);
+    x.voteHits=Math.max(0,Math.min(x.voteSamples,Number(x.voteHits)||0));
   });
   if(old&&Array.isArray(old.standRows)){next.standRows=old.standRows.slice();next.standV=Number(old.standV)||1;}
+  if(old&&Array.isArray(old.voteRows)){next.voteRows=old.voteRows.slice();next.voteV=Number(old.voteV)||1;}
   s.matches[key]=next;
   var ids=Object.keys(s.matches).sort(function(a,b){return (Number(s.matches[a].at)||0)-(Number(s.matches[b].at)||0)});
   while(ids.length>300){delete s.matches[ids.shift()]}
@@ -52181,10 +52254,12 @@ function wwTrimThink(arr,n){
     return o;
   });
 }
-/* 战绩日志可以裁普通记录，但狼队夜间交流要始终保留，否则复盘时整段消失。 */
+/* 战绩日志可以裁普通记录，但狼队夜间交流和公开票型要始终保留，供复盘和票准率统计。 */
 function wwHistoryLog(arr,max){
-  var all=arr||[],tail=all.filter(function(e){return !e||e.k!=='wolf'}).slice(-(max||200));
-  return wwTrimThink(all.filter(function(e){return (e&&e.k==='wolf')||tail.indexOf(e)>=0}),all.length);
+  var all=arr||[],tail=all.filter(function(e){return !e||(e.k!=='wolf'&&e.k!=='vote')}).slice(-(max||200));
+  return wwTrimThink(all.filter(function(e){
+    return (e&&(e.k==='wolf'||e.k==='vote'))||tail.indexOf(e)>=0;
+  }),all.length);
 }
 /* 把这一局的完整进度打包（中途退出时存起来，之后能接着玩） */
 function wwSnap(){
@@ -54684,7 +54759,7 @@ function wwRankHTML(){
   var w=V.ww;
   if(!w||!w.rankOpen)return '';
   wwRankBackfillStand();
-  var s=wwRankLoad(),mode=w.rankSort==='stand'?'stand':'points';
+  var s=wwRankLoad(),mode=w.rankSort==='stand'?'stand':(w.rankSort==='vote'?'vote':'points');
   var list=Object.keys(s.players).map(function(k){
     var e=s.players[k];return Object.assign({},e,{key:k});
   });
@@ -54709,25 +54784,47 @@ function wwRankHTML(){
         (Number(b.points)||0)-(Number(a.points)||0)||
         (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
     });
+  }else if(mode==='vote'){
+    ranked=list.filter(function(e){return (Number(e.voteSamples)||0)>=5});
+    small=list.filter(function(e){return (Number(e.voteSamples)||0)<5});
+    ranked.sort(function(a,b){
+      var av=Number(a.voteSamples)||0,bv=Number(b.voteSamples)||0;
+      var ar=av?(Number(a.voteHits)||0)*100/av:-1,br=bv?(Number(b.voteHits)||0)*100/bv:-1;
+      return br-ar||bv-av||(Number(b.points)||0)-(Number(a.points)||0)||
+        (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+    });
+    small.sort(function(a,b){
+      return (Number(b.voteSamples)||0)-(Number(a.voteSamples)||0)||
+        (Number(b.points)||0)-(Number(a.points)||0)||
+        (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+    });
   }
   var h='<div class="ww-mkmodal" onclick="GAME.wwRank(0)" style="position:fixed;inset:0;bottom:var(--kb,0px);z-index:82;display:flex;align-items:flex-start;justify-content:center;padding:14px;background:rgba(3,5,8,.72);overflow:auto;--txt:#eef4fb;--meta:#b8c6d8;--dim:#a7b7ca;--line:rgba(194,211,235,.2);--panel:#111b27;--bg2:#1b2a3a;--acc:#8fb2ff;--acc2:#bad0ff;--accdim:rgba(103,143,224,.22)">'+
     '<div class="ww-mkbox" onclick="event.stopPropagation()" style="width:100%;max-width:520px;max-height:calc(100vh - 28px - var(--kb,0px));overflow:auto;color:var(--txt);background:#111b27">'+
       '<div class="ww-pophead"><b>狼人杀排位榜</b><button class="ww-popx" type="button" aria-label="关闭" onclick="GAME.wwRank(0)">'+WW_IC_X+'</button></div>'+
       '<div class="gx-memseg" style="display:flex;margin:0 0 9px">'+
         '<button class="'+(mode==='points'?'on':'')+'" onclick="GAME.wwRankSort(\'points\')">排位分</button>'+
-        '<button class="'+(mode==='stand'?'on':'')+'" onclick="GAME.wwRankSort(\'stand\')">站边率</button></div>'+
-      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">排位分只统计完成裁判排名的对局；站边率只统计好人玩家在真预言家/通灵师参选时的最终警长票。站边率至少3个有效局才参与排名。</p>';
+        '<button class="'+(mode==='stand'?'on':'')+'" onclick="GAME.wwRankSort(\'stand\')">站边率</button>'+
+        '<button class="'+(mode==='vote'?'on':'')+'" onclick="GAME.wwRankSort(\'vote\')">票准率</button></div>'+
+      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">'+
+        (mode==='vote'?'票准率只统计好人阵营玩家的有效放逐票，投给狼人阵营算投中；至少5张有效票才参与排名。':(mode==='stand'?'站边率只统计好人玩家在真预言家/通灵师参选时的最终警长票；至少3个有效局才参与排名。':'排位分只统计完成裁判排名的对局。'))+
+      '</p>';
   function rowHtml(e,rankText,smallRow){
     var v=wwRankEntryView(e),isMe=e.kind==='user';
     var sg=Math.max(0,Number(e.standGames)||0),sc=Math.max(0,Math.min(sg,Number(e.standCorrect)||0));
     var sr=sg?Math.round(sc*100/sg):0;
     var standText=sg?('站边 '+sr+'% · '+sc+'/'+sg):'站边暂无数据';
+    var vv=Math.max(0,Number(e.voteSamples)||0),vh=Math.max(0,Math.min(vv,Number(e.voteHits)||0));
+    var vr=vv?Math.round(vh*100/vv):0;
+    var voteText=vv?('票准 '+vr+'% · 投中 '+vh+'/'+vv+'票'):'票准暂无数据';
+    var statText=mode==='vote'?voteText:standText;
+    var statOn=mode==='vote'?!!vv:!!sg;
     return '<div class="gx-card" style="margin:0;padding:11px 12px;background:'+(isMe?'var(--accdim)':'var(--panel)')+';border-color:'+(isMe?'var(--acc)':'var(--line)')+'">'+
       '<div style="display:flex;align-items:center;gap:10px">'+
         '<b style="width:30px;text-align:center;font-size:16px;color:var(--acc)">'+esc(String(rankText))+'</b>'+
         '<div style="flex:1;min-width:0"><b style="display:block;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v.emoji+' '+v.name+(isMe?'（你）':''))+'</b>'+
           '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span>'+
-          '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(sg?'var(--acc)':'var(--dim)')+'">'+standText+(smallRow?' · 样本不足，不参与排名':'')+'</span></div>'+
+          '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(statOn?'var(--acc)':'var(--dim)')+'">'+statText+(smallRow?' · 样本不足，不参与排名':'')+'</span></div>'+
         '<b style="font-size:18px;color:'+((Number(e.points)||0)>=0?'#58d58d':'#e0776c')+'">'+wwRankPointsLabel(e.points)+'</b>'+
       '</div></div>';
   }
@@ -54735,6 +54832,7 @@ function wwRankHTML(){
     h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有排位数据。打完一局并完成裁判复盘后，这里会出现排名。</span></div>';
   }else{
     if(mode==='stand'&&!ranked.length)h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有达到3个有效站边局的玩家。</span></div>';
+    if(mode==='vote'&&!ranked.length)h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有投满5张有效放逐票的玩家。</span></div>';
     if(ranked.length){
     h+='<div style="display:flex;flex-direction:column;gap:8px">';
     ranked.forEach(function(e,i){
@@ -54743,7 +54841,7 @@ function wwRankHTML(){
     });
     h+='</div>';
     }
-    if(mode==='stand'&&small.length){
+    if((mode==='stand'||mode==='vote')&&small.length){
       h+='<div class="gx-sec" style="font-size:12.5px;color:var(--meta);letter-spacing:.06em">样本不足 · 不参与排名</div><div style="display:flex;flex-direction:column;gap:8px">';
       small.forEach(function(e){h+=rowHtml(e,'—',true)});
       h+='</div>';
@@ -57994,7 +58092,7 @@ window.GAME={
   },
   wwRankSort:function(mode){
     var w=V.ww;if(!w||!w.rankOpen)return;
-    w.rankSort=mode==='stand'?'stand':'points';
+    w.rankSort=mode==='stand'?'stand':(mode==='vote'?'vote':'points');
     render(false);
   },
   wwProfileTab:function(tab){
