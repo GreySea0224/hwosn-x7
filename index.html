@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-12 · 局内顶栏精简】
+狼人杀游戏进行中的牌桌顶栏不再显示“排位排行榜”和“个人主页”，避免右侧图标过多遮住左上角的局内文字；音乐、角色专属技能、本局设置等重要按钮继续保留。准备页仍会显示排行榜和个人主页入口，游戏结束后这两个按钮也会恢复，方便赛后查看排名与战绩。
+
 【最近更新 · 2026-12-11 · 警徽流顺延与守卫连守】
 狼人杀修复了警徽流误解析：出现“原计划验1、4、7，先验1；1已归，顺延先验4；7是下一验位”时，程序不再把“7号是下一验位”倒过来识别成“下一验7号”。风险审计会分开显示完整顺延名单、因目标出局顺延后的当前首验和后续未验位，并在原话摘录里保留真正包含警徽流、顺延或改验的中间段落。普通守卫规则也补强：公共板子卡和普通狼夜间提示都会明确写出“每夜守一人，可以自守，不能连续两晚守同一名玩家；只挡狼刀，不挡毒，同守同救会死”。狼仍不知道守卫私密守了谁，只有存在可靠公开信息时，才能推理上一夜被守目标本夜不能再被同一守卫连守。
 
@@ -17262,7 +17265,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=229;  /* 229：警徽流顺延与守卫连守 */
+const GUIDE_VER=230;  /* 230：局内顶栏精简 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -54808,8 +54811,10 @@ function wwHTML(){
      ((!w.over&&w.phase==='day'&&me&&me.isUser&&me.role==='knight'&&wwKnightReady(me))?'<button class="ww-snd ww-knightbtn" type="button" aria-label="骑士决斗" onclick="GAME.wwKnightStart()">'+wwUiIcon('knight')+'</button>':'')+
      ((wwAwakenedKnightCanStart(me))?'<button class="ww-snd ww-knightbtn" type="button" aria-label="觉醒骑士连锁决斗" title="觉醒骑士连锁决斗" onclick="GAME.wwAwakenedKnightStart()">'+wwUiIcon('knight')+'</button>':'')+
      ((!w.over&&w.phase==='day'&&me&&me.isUser&&me.role==='awakenedguard'&&wwAwakenedGuardDayReady(me))?'<button class="ww-snd" type="button" aria-label="觉醒守护" title="觉醒守护" onclick="GAME.wwAwakenedGuardStart()">'+wwUiIcon('guard')+'</button>':'')+
-     '<button class="ww-snd" type="button" aria-label="排位排行榜" title="排位排行榜" onclick="GAME.wwRank(1)">'+wwUiIcon('trophy')+'</button>'+
-     '<button class="ww-snd" type="button" aria-label="个人主页" title="个人主页" onclick="GAME.wwProfile(1,\'overview\')">'+WW_IC_PROFILE+'</button>'+
+     (w.over?(
+       '<button class="ww-snd" type="button" aria-label="排位排行榜" title="排位排行榜" onclick="GAME.wwRank(1)">'+wwUiIcon('trophy')+'</button>'+
+       '<button class="ww-snd" type="button" aria-label="个人主页" title="个人主页" onclick="GAME.wwProfile(1,\'overview\')">'+WW_IC_PROFILE+'</button>'
+     ):'')+
      (w.over?'':'<button class="ww-snd ww-helpbtn" type="button" aria-label="本局设置" title="本局设置" onclick="GAME.wwInfo(1)">'+WW_IC_GEAR+'</button>')+
      '</div>';
   h+='</div>';   /* 关掉顶部信息条 .ww-head */
