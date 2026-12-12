@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-12 · 警长站边率】
+狼人杀排行榜新增“站边率”，并增加“排位分 / 站边率”切换。站边率只统计好人玩家在真预言家或真通灵师参加警长竞选、且存在至少两名候选时投出的最终有效警长票：投票给真验人位记为站对，投给其他候选记为站错。弃权、没有投票资格、真验人位没参选以及无法确认数据的局不计入；PK 重投只采用最终一票，混血儿按榜样的真实阵营判断是否属于好人侧。旧狼人杀战绩会自动回溯：AI 票优先读结构化记录，真人和缺失票型从主持人公开的首轮/PK票型补全，数据不足的旧局安全跳过，重复扫描不会重复累计。新局会把真人的警长票写入结构化记录。排行榜每行显示站对次数和比例，比例相同则有效局数多者优先，少样本会标注“样本较少”。
+
 【最近更新 · 2026-12-12 · 局内顶栏精简】
 狼人杀游戏进行中的牌桌顶栏不再显示“排位排行榜”和“个人主页”，避免右侧图标过多遮住左上角的局内文字；音乐、角色专属技能、本局设置等重要按钮继续保留。准备页仍会显示排行榜和个人主页入口，游戏结束后这两个按钮也会恢复，方便赛后查看排名与战绩。
 
@@ -17265,7 +17268,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=230;  /* 230：局内顶栏精简 */
+const GUIDE_VER=231;  /* 231：警长站边率 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -30933,7 +30936,7 @@ var V={view:'hall',ocean:{busy:false},cids:[],mem:{},wordMode:'rand',w1:'',w2:''
     awakenedWolfBeautyCharm:null,awakenedWolfBeautyCharmUsed:false,
     voteMode:'',votePick:null,voteHit:'',votePool:[],voteLeft:0,voteResolve:null,witchLog:[],
     policeVoteMeta:{},voteMeta:{},promptKindCounts:{},promptKindChars:{},
-    achStreaks:{},achUnlocks:[],profileOpen:false,profileTab:'overview',rankOpen:false,rank:null,_rankError:''}};
+    achStreaks:{},achUnlocks:[],profileOpen:false,profileTab:'overview',rankOpen:false,rankSort:'points',rank:null,_rankError:''}};
 var MEMC={};
 
 /* ---------- 对局记录（存在本地，跟着备份走） ---------- */
@@ -31370,7 +31373,7 @@ var LS_WWRANK='wh_wwrank';
 var WW_RANK_WIN_POINTS=[20,16,12,10,8,7,6,5,4,3,2,1];
 var WW_RANK_LOSE_POINTS=[0,-4,-8,-10,-12,-14,-16,-18,-20,-22,-24,-26];
 function wwRankBlank(){
-  return {v:1,players:{},matches:{},updatedAt:0};
+  return {v:2,players:{},matches:{},standBackfillV:2,updatedAt:0};
 }
 function wwRankPlayerKey(p){
   if(!p)return 'seat:unknown';
@@ -31401,6 +31404,8 @@ function wwRankLoad(){
     x.points=Math.round(Number(x.points)||0);
     x.games=Math.max(0,Number(x.games)||0);
     x.wins=Math.max(0,Math.min(x.games,Number(x.wins)||0));
+    x.standGames=Math.max(0,Number(x.standGames)||0);
+    x.standCorrect=Math.max(0,Math.min(x.standGames,Number(x.standCorrect)||0));
     x.updatedAt=Number(x.updatedAt)||0;
     s.players[k]=x;
   });
@@ -31408,9 +31413,128 @@ function wwRankLoad(){
 }
 function wwRankSave(s){
   if(!s)return;
+  s.v=2;
   s.updatedAt=Date.now();
   try{save(LS_WWRANK,s)}catch(e){}
   try{if(typeof scheduleBackup==='function')scheduleBackup()}catch(e){}
+}
+function wwRankStandGoodSide(p,byUid){
+  if(!p||!p.role||wwCareerRoleIsWolf(p.role))return false;
+  if(p.role!=='halfbreed')return true;
+  var target=p.halfbreedTarget?byUid[p.halfbreedTarget]:null;
+  return !!(target&&target.role&&!wwCareerRoleIsWolf(target.role));
+}
+function wwRankStandRowsFromRecord(rec){
+  if(!rec||rec.game!=='ww')return [];
+  var players=rec.players||[],byUid={},bySeq={};
+  players.forEach(function(p){
+    if(!p)return;
+    byUid[p.uid]=p;if(p.seq)bySeq[Number(p.seq)]=p;
+  });
+  var verifiers=players.filter(function(p){return p&&(p.role==='seer'||p.role==='medium')});
+  if(verifiers.length!==1)return [];
+  var trueP=verifiers[0],candidates={},hasUp=false,votes={};
+  var events=Array.isArray(rec.log)?rec.log:[];
+  var text=events.map(function(e){return typeof e==='string'?e:String(e&&e.text||'')}).join('\n');
+  var upRe=/上警\s*[：:]\s*([0-9 \t/、,，]+)/g,um;
+  while((um=upRe.exec(text))){
+    hasUp=true;
+    (um[1].match(/\d{1,2}/g)||[]).forEach(function(n){var p=bySeq[Number(n)];if(p)candidates[p.seq]=1});
+  }
+  events.forEach(function(e){
+    if(!e||e.k!=='say'||!/【竞选发言】/.test(String(e.text||'')))return;
+    var p=byUid[e.who];
+    if(p&&p.seq)candidates[p.seq]=1;
+  });
+  function putVote(voterUid,targetUid,round,source){
+    var v=byUid[voterUid],t=byUid[targetUid];
+    if(!v||!t||!v.seq||!t.seq)return;
+    candidates[t.seq]=1;
+    round=Number(round)||1;
+    var old=votes[v.uid];
+    if(!old||round>old.round||(round===old.round&&source==='log')){
+      votes[v.uid]={voterUid:v.uid,targetUid:t.uid,round:round,source:source};
+    }
+  }
+  var meta=rec.policeVoteMeta||{};
+  Object.keys(meta).forEach(function(uid){
+    var m=meta[uid]||{};
+    putVote(uid,m.target,Number(m.round)||1,'meta');
+  });
+  var round=1;
+  String(text||'').split(/\n+/).forEach(function(line){
+    if(/警长票/.test(line))round=/PK后重投/.test(line)?2:1;
+    var re=/(\d{1,2}\s*号(?:\s*[、,，]\s*\d{1,2}\s*号)*)\s*(?:→|->|➡)\s*(\d{1,2})\s*号/g,m;
+    while((m=re.exec(line))){
+      var target=bySeq[Number(m[2])];
+      if(!target)continue;
+      (m[1].match(/\d{1,2}/g)||[]).forEach(function(n){
+        var voter=bySeq[Number(n)];
+        if(voter)putVote(voter.uid,target.uid,round,'log');
+      });
+    }
+  });
+  var candSeats=Object.keys(candidates).map(Number).filter(Boolean);
+  if(!trueP.seq||candidates[trueP.seq]!==1||candSeats.length<2)return [];
+  var distinctTargets={};
+  Object.keys(votes).forEach(function(uid){distinctTargets[votes[uid].targetUid]=1});
+  if(!hasUp&&Object.keys(distinctTargets).length<2)return [];
+  var rows=[];
+  Object.keys(votes).forEach(function(uid){
+    var v=byUid[uid],x=votes[uid],target=byUid[x.targetUid];
+    if(!v||!target||candidates[v.seq]===1)return;
+    if(!wwRankStandGoodSide(v,byUid))return;
+    var key=wwRankPlayerKey(v);
+    rows.push({key:key,kind:wwRankPlayerKind(key,v),name:String(v.name||'玩家'),emoji:String(v.emoji||''),
+      role:String(v.role||''),correct:target.uid===trueP.uid,targetSeq:Number(target.seq)||0,
+      trueSeq:Number(trueP.seq)||0,round:x.round,source:x.source});
+  });
+  return rows;
+}
+function wwRankStandApplyToState(s,rec,rows){
+  if(!s||!rec)return [];
+  rows=Array.isArray(rows)?rows:[];
+  var key=String(rec.matchId||rec.id||'');
+  if(!key)return [];
+  var old=s.matches[key]||null;
+  (old&&Array.isArray(old.standRows)?old.standRows:[]).forEach(function(a){
+    var x=s.players[a.key];if(!x)return;
+    x.standGames=Math.max(0,(Number(x.standGames)||0)-1);
+    x.standCorrect=Math.max(0,Math.min(x.standGames,(Number(x.standCorrect)||0)-(a.correct?1:0)));
+  });
+  rows.forEach(function(a){
+    var x=s.players[a.key]||(s.players[a.key]={key:a.key,kind:a.kind||'seat',name:a.name||'玩家',emoji:a.emoji||'',points:0,games:0,wins:0,standGames:0,standCorrect:0,updatedAt:0});
+    if(a.name)x.name=a.name;if(a.emoji)x.emoji=a.emoji;if(a.kind)x.kind=a.kind;
+    x.standGames=(Number(x.standGames)||0)+1;
+    if(a.correct)x.standCorrect=(Number(x.standCorrect)||0)+1;
+    x.updatedAt=Date.now();
+  });
+  var match=old||{v:1,matchId:key,recordId:String(rec.id||''),at:Number(rec.t)||Date.now(),win:[],lose:[],awards:[]};
+  match.standRows=rows.map(function(a){return Object.assign({},a)});
+  match.standV=1;
+  match.recordId=String(rec.id||match.recordId||'');
+  match.at=Number(rec.t)||Number(match.at)||Date.now();
+  s.matches[key]=match;
+  Object.keys(s.players).forEach(function(k){
+    var x=s.players[k];
+    x.standGames=Math.max(0,Number(x.standGames)||0);
+    x.standCorrect=Math.max(0,Math.min(x.standGames,Number(x.standCorrect)||0));
+  });
+  return match.standRows;
+}
+function wwRankBackfillStand(){
+  var s=wwRankLoad(),list=[],eligible=0,votes=0;
+  try{list=recStore()||[]}catch(e){}
+  list.forEach(function(rec){
+    if(!rec||rec.game!=='ww'||!(rec.finished||rec.winner||rec.endText))return;
+    var rows=wwRankStandRowsFromRecord(rec);
+    wwRankStandApplyToState(s,rec,rows);
+    if(rows.length){eligible++;votes+=rows.length}
+  });
+  s.v=2;s.standBackfillV=2;s.standBackfillAt=Date.now();
+  s.standBackfillGames=eligible;s.standBackfillVotes=votes;
+  wwRankSave(s);
+  return {games:eligible,votes:votes};
 }
 function wwRankPlayerBySeq(players,seq){
   for(var i=0;i<(players||[]).length;i++){
@@ -31519,7 +31643,7 @@ function wwRankApplyRecord(rec,txt){
   if(!next)return null;
   var s=wwRankLoad(),key=next.matchId||('record:'+rec.id),old=s.matches[key]||null;
   function player(key,name,kind,emoji){
-    var x=s.players[key]||(s.players[key]={key:key,kind:kind||'seat',name:name||'玩家',emoji:emoji||'',points:0,games:0,wins:0,updatedAt:0});
+    var x=s.players[key]||(s.players[key]={key:key,kind:kind||'seat',name:name||'玩家',emoji:emoji||'',points:0,games:0,wins:0,standGames:0,standCorrect:0,updatedAt:0});
     if(name)x.name=name;
     if(emoji)x.emoji=emoji;
     x.kind=kind||x.kind||'seat';
@@ -31549,7 +31673,10 @@ function wwRankApplyRecord(rec,txt){
     x.points=Math.round(Number(x.points)||0);
     x.games=Math.max(0,Number(x.games)||0);
     x.wins=Math.max(0,Math.min(x.games,Number(x.wins)||0));
+    x.standGames=Math.max(0,Number(x.standGames)||0);
+    x.standCorrect=Math.max(0,Math.min(x.standGames,Number(x.standCorrect)||0));
   });
+  if(old&&Array.isArray(old.standRows)){next.standRows=old.standRows.slice();next.standV=Number(old.standV)||1;}
   s.matches[key]=next;
   var ids=Object.keys(s.matches).sort(function(a,b){return (Number(s.matches[a].at)||0)-(Number(s.matches[b].at)||0)});
   while(ids.length>300){delete s.matches[ids.shift()]}
@@ -50722,7 +50849,12 @@ async function wwPolicePoll(gen,cand){
       if(mypool.length){
         var r=await wwAsk('🗳️ 支持谁当警长？',mypool,{none:'弃权'});
         if(wwStaleG(gen)||wwDayCut())return null;
-        if(r.uid)votes[me.uid]=r.uid;
+        if(r.uid){
+          votes[me.uid]=r.uid;
+          if(!w.policeVoteMeta||typeof w.policeVoteMeta!=='object')w.policeVoteMeta={};
+          w.policeVoteMeta[me.uid]={target:r.uid,day:Number(w.day)||1,round:round===0?1:2,
+            reason:'真人玩家选择',think:''};
+        }
       }
     }
     w.msg='大家正在投'+voteLabel.replace(/^警长票·/,'警长票（')+'）…';render(true);
@@ -52947,7 +53079,7 @@ function wwStart(){
   w.wordsDone=false;                  /* 【新·面杀】新的一局：遗言按老规矩来 */
   w.wolfBlown=false;w.blownWolves=[];w.roomMemory=null;w.blownHist=[];   /* 【新·面杀】新的一局：狼队还没收刀 */
   w.wolfRoles={};w.wolfRolesDone=false;   /* 【新】9/12 人局首夜由狼队自己选择分工 */
-  w.achStreaks={};w.achUnlocks=[];w.profileOpen=false;w.profileTab='overview';w.rankOpen=false;w.rank=null;w._rankError='';
+  w.achStreaks={};w.achUnlocks=[];w.profileOpen=false;w.profileTab='overview';w.rankOpen=false;w.rankSort=w.rankSort||'points';w.rank=null;w._rankError='';
   w.judgeAppealing=false;w.judgeAppealMsg='';
   w.scene='';                        /* 【修】新的一局：场景标记清空（免得上一局的黄昏带过来） */
   w.scribe=wwEmptyScribe();w.scribeBusy=false;
@@ -54548,10 +54680,19 @@ function wwRankPointsLabel(n){
 function wwRankHTML(){
   var w=V.ww;
   if(!w||!w.rankOpen)return '';
-  var s=wwRankLoad(),list=Object.keys(s.players).map(function(k){
+  wwRankBackfillStand();
+  var s=wwRankLoad(),mode=w.rankSort==='stand'?'stand':'points';
+  var list=Object.keys(s.players).map(function(k){
     var e=s.players[k];return Object.assign({},e,{key:k});
   });
   list.sort(function(a,b){
+    if(mode==='stand'){
+      var ag=Number(a.standGames)||0,bg=Number(b.standGames)||0;
+      if(!!ag!==!!bg)return bg-ag;
+      var ar=ag?(Number(a.standCorrect)||0)*100/ag:-1,br=bg?(Number(b.standCorrect)||0)*100/bg:-1;
+      if(br!==ar)return br-ar;
+      if(bg!==ag)return bg-ag;
+    }
     return (Number(b.points)||0)-(Number(a.points)||0)||
       (Number(b.wins)||0)-(Number(a.wins)||0)||
       (Number(b.games)||0)-(Number(a.games)||0)||
@@ -54560,7 +54701,10 @@ function wwRankHTML(){
   var h='<div class="ww-mkmodal" onclick="GAME.wwRank(0)" style="position:fixed;inset:0;bottom:var(--kb,0px);z-index:82;display:flex;align-items:flex-start;justify-content:center;padding:14px;background:rgba(3,5,8,.72);overflow:auto;--txt:#eef4fb;--meta:#b8c6d8;--dim:#a7b7ca;--line:rgba(194,211,235,.2);--panel:#111b27;--bg2:#1b2a3a;--acc:#8fb2ff;--acc2:#bad0ff;--accdim:rgba(103,143,224,.22)">'+
     '<div class="ww-mkbox" onclick="event.stopPropagation()" style="width:100%;max-width:520px;max-height:calc(100vh - 28px - var(--kb,0px));overflow:auto;color:var(--txt);background:#111b27">'+
       '<div class="ww-pophead"><b>狼人杀排位榜</b><button class="ww-popx" type="button" aria-label="关闭" onclick="GAME.wwRank(0)">'+WW_IC_X+'</button></div>'+
-      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">只统计裁判完成完整排名的已结束对局；同一局重新复盘会覆盖旧积分。</p>';
+      '<div class="gx-memseg" style="display:flex;margin:0 0 9px">'+
+        '<button class="'+(mode==='points'?'on':'')+'" onclick="GAME.wwRankSort(\'points\')">排位分</button>'+
+        '<button class="'+(mode==='stand'?'on':'')+'" onclick="GAME.wwRankSort(\'stand\')">站边率</button></div>'+
+      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">排位分只统计完成裁判排名的对局；站边率只统计好人玩家在真预言家/通灵师参选时的最终警长票，数据不足的旧局自动跳过。</p>';
   if(!list.length){
     h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有排位数据。打完一局并完成裁判复盘后，这里会出现排名。</span></div>';
   }else{
@@ -54568,11 +54712,15 @@ function wwRankHTML(){
     list.forEach(function(e,i){
       var v=wwRankEntryView(e),isMe=e.kind==='user';
       var medal=i===0?'🥇':(i===1?'🥈':(i===2?'🥉':(i+1)));
+      var sg=Math.max(0,Number(e.standGames)||0),sc=Math.max(0,Math.min(sg,Number(e.standCorrect)||0));
+      var sr=sg?Math.round(sc*100/sg):0;
+      var standText=sg?('站边 '+sr+'% · '+sc+'/'+sg):'站边暂无数据';
       h+='<div class="gx-card" style="margin:0;padding:11px 12px;background:'+(isMe?'var(--accdim)':'var(--panel)')+';border-color:'+(isMe?'var(--acc)':'var(--line)')+'">'+
         '<div style="display:flex;align-items:center;gap:10px">'+
           '<b style="width:30px;text-align:center;font-size:16px;color:var(--acc)">'+esc(String(medal))+'</b>'+
           '<div style="flex:1;min-width:0"><b style="display:block;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v.emoji+' '+v.name+(isMe?'（你）':''))+'</b>'+
-            '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span></div>'+
+            '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span>'+
+            '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(sg?'var(--acc)':'var(--dim)')+'">'+standText+(sg<3?' · 样本较少':'')+'</span></div>'+
           '<b style="font-size:18px;color:'+((Number(e.points)||0)>=0?'#58d58d':'#e0776c')+'">'+wwRankPointsLabel(e.points)+'</b>'+
         '</div></div>';
     });
@@ -57819,6 +57967,11 @@ window.GAME={
     if(on){
       w.profileOpen=false;w.helpOpen=false;w.cfgOpen=false;w.pop='';w.rewindOpen=false;w.noteOpen=false;
     }
+    render(false);
+  },
+  wwRankSort:function(mode){
+    var w=V.ww;if(!w||!w.rankOpen)return;
+    w.rankSort=mode==='stand'?'stand':'points';
     render(false);
   },
   wwProfileTab:function(tab){
