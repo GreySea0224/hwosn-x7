@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-12 · 座位号翻牌误判修复】
+狼人杀修复了把“11号”识别成“1号”的翻牌错误：自爆、翻牌狼和骑士决斗公告现在都必须匹配完整座位号，不能从两位数中间截出一位座位号；骑士身份还必须是真正执行决斗的骑士本人，村民不会再被误标成骑士。比如公告写“觉醒骑士11号决斗2号”时，1号不会再被误认为骑士。死者身份卡也补了一句自我保护：如果卡片与本人私密真实底牌冲突，以自己的真实底牌为准，不把程序误识别写成自己翻牌。
+
 【最近更新 · 2026-12-12 · 起跳顺位修复与排行榜分享】
 狼人杀修复了上警起跳位置卡把“后面尚未发言的候选人”漏掉的问题。现在判断某人是第几位起跳、后面还有多少人对跳机会时，会按竞选开始时已经固定的完整上警顺序计算，不再只看当时已经说过话的人，避免把靠前起跳误写成“2/2位、末置位”。排行榜玩家姓名后不再显示“角色/NPC”等身份类型；排行榜底部新增“分享给角色”，可以选择一名非私密角色，把排位分、站边率、票准率及样本不足说明做成精简摘要放进她的聊天输入框，用户可以补话后一起发送。
 
@@ -17277,7 +17280,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=234;  /* 234：起跳顺位修复与排行榜分享 */
+const GUIDE_VER=235;  /* 235：座位号翻牌误判修复 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -38963,6 +38966,11 @@ function wwPublicIdentityData(w){
 }
 /* 主持人已经公开翻出的身份，不能再作为同职业的有效竞争者。
    这里只读主持人日志；未翻牌死亡仍然保留原来的身份世界线。 */
+function wwExactSeatPattern(seq){
+  var n=String(Number(seq)||0);
+  if(!n||n==='0')return '';
+  return '(?:^|[^0-9])'+n+'\\s*号(?![0-9])';
+}
 function wwPublicConfirmedFlip(w,p){
   if(!w||!p)return null;
   if(p.revealed){
@@ -38972,15 +38980,23 @@ function wwPublicConfirmedFlip(w,p){
   }
   var seq=String(Number(p.seq)||0);
   if(!seq||seq==='0')return null;
+  var seat=wwExactSeatPattern(seq);
+  if(!seat)return null;
   var texts=(w.log||[]).filter(function(e){return e&&e.k==='sys'}).map(function(e){return String(e.text||'')});
-  var boomRe=new RegExp('(?:💥\\s*)?(?:白狼王\\s*|狼人\\s*)?'+seq+'\\s*号\\s*自爆');
-  if(texts.some(function(t){return boomRe.test(t)}))return {key:'wolf',label:'狼人'};
-  var wolfRe=new RegExp('目标是狼人[^\\n]{0,12}'+seq+'\\s*号出局|'+seq+'\\s*号是狼人|(?:翻牌|确认)[^\\n]{0,8}'+seq+'\\s*号[^\\n]{0,8}狼人');
-  if(texts.some(function(t){return wolfRe.test(t)}))return {key:'wolf',label:'狼人'};
-  var knightRe=new RegExp('(?:觉醒骑士|骑士)[^\\n]{0,14}'+seq+'\\s*号[^\\n]{0,8}决斗');
-  if(texts.some(function(t){return knightRe.test(t)})){
-    var key=(p.role==='awakenedknight'?'awakenedknight':'knight');
-    return {key:key,label:wwIdentityRoleName(key)};
+  if(wwCareerRoleIsWolf(p.role)){
+    var boomRe=new RegExp('(?:💥\\s*)?(?:白狼王\\s*|狼人\\s*)?'+seat+'\\s*自爆');
+    if(texts.some(function(t){return boomRe.test(t)}))return {key:'wolf',label:'狼人'};
+    var wolfRe=new RegExp('目标是狼人[^\\n]{0,12}'+seat+'出局|'+seat+'是狼人|(?:翻牌|确认)[^\\n]{0,8}'+seat+'[^\\n]{0,8}狼人');
+    if(texts.some(function(t){return wolfRe.test(t)}))return {key:'wolf',label:'狼人'};
+  }
+  if(p.role==='knight'||p.role==='awakenedknight'){
+    /* 执行者必须紧跟在“骑士/觉醒骑士”后面，不能只要求同一行附近出现号码。
+       这样“觉醒骑士 11号 决斗”不会再把 1号误认成骑士。 */
+    var knightRe=new RegExp('(?:觉醒骑士|骑士)\\s*'+seq+'\\s*号(?![0-9])\\s*决斗');
+    if(texts.some(function(t){return knightRe.test(t)})){
+      var key=p.role==='awakenedknight'?'awakenedknight':'knight';
+      return {key:key,label:wwIdentityRoleName(key)};
+    }
   }
   return null;
 }
@@ -39029,6 +39045,7 @@ function wwDeadIdentityStatusText(w){
   });
   L.push('· 被放逐、夜死、被枪带走或出局带人，都不等于自动翻牌。'+
     '可以写“我判断X偏狼/偏好人”，但不能把未翻牌者写成“已翻牌狼、已确认好人、已知神职”。'+
+    '如果你自己的私密底牌和这张卡冲突，以自己的真实底牌为准，不要把自己写成卡上的错误身份。'+
     'AI身份盘、摘要或别人多次复读与这张卡冲突时，一律以主持人事实为准。');
   return L.join('\n');
 }
