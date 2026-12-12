@@ -16721,6 +16721,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-12 · 站边率入围门槛】
+狼人杀排行榜的站边率现在至少需要3个有效局才参与正式排名。不足3局或没有有效站边数据的玩家仍会在榜单下方“样本不足·不参与排名”区域显示站边率、站对次数和积分，但不会占用名次或获得前三名奖牌；排位分榜不受影响，仍按积分显示所有玩家。
+
 【最近更新 · 2026-12-12 · 警长站边率】
 狼人杀排行榜新增“站边率”，并增加“排位分 / 站边率”切换。站边率只统计好人玩家在真预言家或真通灵师参加警长竞选、且存在至少两名候选时投出的最终有效警长票：投票给真验人位记为站对，投给其他候选记为站错。弃权、没有投票资格、真验人位没参选以及无法确认数据的局不计入；PK 重投只采用最终一票，混血儿按榜样的真实阵营判断是否属于好人侧。旧狼人杀战绩会自动回溯：AI 票优先读结构化记录，真人和缺失票型从主持人公开的首轮/PK票型补全，数据不足的旧局安全跳过，重复扫描不会重复累计。新局会把真人的警长票写入结构化记录。排行榜每行显示站对次数和比例，比例相同则有效局数多者优先，少样本会标注“样本较少”。
 
@@ -17268,7 +17271,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=231;  /* 231：警长站边率 */
+const GUIDE_VER=232;  /* 232：站边率入围门槛 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -54686,45 +54689,65 @@ function wwRankHTML(){
     var e=s.players[k];return Object.assign({},e,{key:k});
   });
   list.sort(function(a,b){
-    if(mode==='stand'){
-      var ag=Number(a.standGames)||0,bg=Number(b.standGames)||0;
-      if(!!ag!==!!bg)return bg-ag;
-      var ar=ag?(Number(a.standCorrect)||0)*100/ag:-1,br=bg?(Number(b.standCorrect)||0)*100/bg:-1;
-      if(br!==ar)return br-ar;
-      if(bg!==ag)return bg-ag;
-    }
     return (Number(b.points)||0)-(Number(a.points)||0)||
       (Number(b.wins)||0)-(Number(a.wins)||0)||
       (Number(b.games)||0)-(Number(a.games)||0)||
       (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
   });
+  var ranked=list.slice(),small=[];
+  if(mode==='stand'){
+    ranked=list.filter(function(e){return (Number(e.standGames)||0)>=3});
+    small=list.filter(function(e){return (Number(e.standGames)||0)<3});
+    ranked.sort(function(a,b){
+      var ag=Number(a.standGames)||0,bg=Number(b.standGames)||0;
+      var ar=ag?(Number(a.standCorrect)||0)*100/ag:-1,br=bg?(Number(b.standCorrect)||0)*100/bg:-1;
+      return br-ar||bg-ag||(Number(b.points)||0)-(Number(a.points)||0)||
+        (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+    });
+    small.sort(function(a,b){
+      return (Number(b.standGames)||0)-(Number(a.standGames)||0)||
+        (Number(b.points)||0)-(Number(a.points)||0)||
+        (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+    });
+  }
   var h='<div class="ww-mkmodal" onclick="GAME.wwRank(0)" style="position:fixed;inset:0;bottom:var(--kb,0px);z-index:82;display:flex;align-items:flex-start;justify-content:center;padding:14px;background:rgba(3,5,8,.72);overflow:auto;--txt:#eef4fb;--meta:#b8c6d8;--dim:#a7b7ca;--line:rgba(194,211,235,.2);--panel:#111b27;--bg2:#1b2a3a;--acc:#8fb2ff;--acc2:#bad0ff;--accdim:rgba(103,143,224,.22)">'+
     '<div class="ww-mkbox" onclick="event.stopPropagation()" style="width:100%;max-width:520px;max-height:calc(100vh - 28px - var(--kb,0px));overflow:auto;color:var(--txt);background:#111b27">'+
       '<div class="ww-pophead"><b>狼人杀排位榜</b><button class="ww-popx" type="button" aria-label="关闭" onclick="GAME.wwRank(0)">'+WW_IC_X+'</button></div>'+
       '<div class="gx-memseg" style="display:flex;margin:0 0 9px">'+
         '<button class="'+(mode==='points'?'on':'')+'" onclick="GAME.wwRankSort(\'points\')">排位分</button>'+
         '<button class="'+(mode==='stand'?'on':'')+'" onclick="GAME.wwRankSort(\'stand\')">站边率</button></div>'+
-      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">排位分只统计完成裁判排名的对局；站边率只统计好人玩家在真预言家/通灵师参选时的最终警长票，数据不足的旧局自动跳过。</p>';
-  if(!list.length){
+      '<p class="gx-hint" style="margin:2px 2px 10px;color:var(--meta)">排位分只统计完成裁判排名的对局；站边率只统计好人玩家在真预言家/通灵师参选时的最终警长票。站边率至少3个有效局才参与排名。</p>';
+  function rowHtml(e,rankText,smallRow){
+    var v=wwRankEntryView(e),isMe=e.kind==='user';
+    var sg=Math.max(0,Number(e.standGames)||0),sc=Math.max(0,Math.min(sg,Number(e.standCorrect)||0));
+    var sr=sg?Math.round(sc*100/sg):0;
+    var standText=sg?('站边 '+sr+'% · '+sc+'/'+sg):'站边暂无数据';
+    return '<div class="gx-card" style="margin:0;padding:11px 12px;background:'+(isMe?'var(--accdim)':'var(--panel)')+';border-color:'+(isMe?'var(--acc)':'var(--line)')+'">'+
+      '<div style="display:flex;align-items:center;gap:10px">'+
+        '<b style="width:30px;text-align:center;font-size:16px;color:var(--acc)">'+esc(String(rankText))+'</b>'+
+        '<div style="flex:1;min-width:0"><b style="display:block;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v.emoji+' '+v.name+(isMe?'（你）':''))+'</b>'+
+          '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span>'+
+          '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(sg?'var(--acc)':'var(--dim)')+'">'+standText+(smallRow?' · 样本不足，不参与排名':'')+'</span></div>'+
+        '<b style="font-size:18px;color:'+((Number(e.points)||0)>=0?'#58d58d':'#e0776c')+'">'+wwRankPointsLabel(e.points)+'</b>'+
+      '</div></div>';
+  }
+  if(!ranked.length&&!small.length){
     h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有排位数据。打完一局并完成裁判复盘后，这里会出现排名。</span></div>';
   }else{
+    if(mode==='stand'&&!ranked.length)h+='<div class="gx-card" style="margin:8px 0;background:var(--panel);border-color:var(--line)"><span class="dim">还没有达到3个有效站边局的玩家。</span></div>';
+    if(ranked.length){
     h+='<div style="display:flex;flex-direction:column;gap:8px">';
-    list.forEach(function(e,i){
-      var v=wwRankEntryView(e),isMe=e.kind==='user';
+    ranked.forEach(function(e,i){
       var medal=i===0?'🥇':(i===1?'🥈':(i===2?'🥉':(i+1)));
-      var sg=Math.max(0,Number(e.standGames)||0),sc=Math.max(0,Math.min(sg,Number(e.standCorrect)||0));
-      var sr=sg?Math.round(sc*100/sg):0;
-      var standText=sg?('站边 '+sr+'% · '+sc+'/'+sg):'站边暂无数据';
-      h+='<div class="gx-card" style="margin:0;padding:11px 12px;background:'+(isMe?'var(--accdim)':'var(--panel)')+';border-color:'+(isMe?'var(--acc)':'var(--line)')+'">'+
-        '<div style="display:flex;align-items:center;gap:10px">'+
-          '<b style="width:30px;text-align:center;font-size:16px;color:var(--acc)">'+esc(String(medal))+'</b>'+
-          '<div style="flex:1;min-width:0"><b style="display:block;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v.emoji+' '+v.name+(isMe?'（你）':''))+'</b>'+
-            '<span style="font-size:11.5px;color:var(--meta)">'+e.games+' 场 · '+e.wins+' 胜 · '+(e.kind==='char'?'角色':(e.kind==='npc'?'NPC':'玩家'))+'</span>'+
-            '<span style="display:block;margin-top:3px;font-size:11.5px;color:'+(sg?'var(--acc)':'var(--dim)')+'">'+standText+(sg<3?' · 样本较少':'')+'</span></div>'+
-          '<b style="font-size:18px;color:'+((Number(e.points)||0)>=0?'#58d58d':'#e0776c')+'">'+wwRankPointsLabel(e.points)+'</b>'+
-        '</div></div>';
+      h+=rowHtml(e,medal,false);
     });
     h+='</div>';
+    }
+    if(mode==='stand'&&small.length){
+      h+='<div class="gx-sec" style="font-size:12.5px;color:var(--meta);letter-spacing:.06em">样本不足 · 不参与排名</div><div style="display:flex;flex-direction:column;gap:8px">';
+      small.forEach(function(e){h+=rowHtml(e,'—',true)});
+      h+='</div>';
+    }
   }
   h+='<div class="gx-row"><button class="ghost" type="button" onclick="GAME.wwRank(0)">关闭</button></div></div></div>';
   return h;
