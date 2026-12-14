@@ -16716,10 +16716,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-  最后更新：2026-12-12 */
+  最后更新：2026-12-14 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-14 · 机械狼能力、洄游与通灵改验】
+狼人杀的公共板子说明现在写清了机械狼的全部学习能力：全板只有一只机械狼，学女巫得到一次性毒药，学守卫得到能挡狼刀和毒的机械盾，学通灵师可以查验表面身份，学普通狼首次接刀可双刀，学猎人当夜有枪；不会再误以为机械守卫不挡毒或另有机械神职。狼人杀结束后会主动把战绩送进参与角色的洄游，每个角色单独保存；打开洄游时还会补查最近多局，漏写一局不会因为后来有新对局就永远补不回来。好人用“民以上、带身份、你猜、诈一下”等话试探身份时，AI 会同时比较“骗狼试探”和“真狼撒谎”，不能只因前后说法不同就判狼。通灵师/预言家改验现在会识别“今晚我验X号”这类自然说法；如果昨夜实际查验和上次公开计划不同，报验前会明确提醒说明原计划、新目标和改验原因。真验人位第一天排警徽流时，警下位置正常会优先补警下，不把两个以上验位默认压在尚未发言的警上后置位。
 
 【最近更新 · 2026-12-12 · 座位号翻牌误判修复】
 狼人杀修复了把“11号”识别成“1号”的翻牌错误：自爆、翻牌狼和骑士决斗公告现在都必须匹配完整座位号，不能从两位数中间截出一位座位号；骑士身份还必须是真正执行决斗的骑士本人，村民不会再被误标成骑士。比如公告写“觉醒骑士11号决斗2号”时，1号不会再被误认为骑士。死者身份卡也补了一句自我保护：如果卡片与本人私密真实底牌冲突，以自己的真实底牌为准，不把程序误识别写成自己翻牌。
@@ -17280,7 +17283,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=235;  /* 235：座位号翻牌误判修复 */
+const GUIDE_VER=236;  /* 236：机械狼能力、洄游同步与通灵改验 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -26672,29 +26675,55 @@ function addFic(c,rec,uname){
 function syncGameRecords(done){
   var jobs=(done||[]).map(function(it){
     var ids=(it.cids||[]).filter(Boolean);
-    return Promise.all(ids.map(function(rawId){
-      var c=chOf(rawId);var main=ownerOf(c);if(!main)return null;
-      var rec=it.record||null,selfP=rec?(((rec.players)||[]).filter(function(q){return q&&q.cid===main.id})[0]||null):null;
-      var selfLine=it.game==='murder'
-        ?(selfP?('我在本局扮演嫌疑人「'+selfP.gname+'」，侦探由真人用户担任。'):'这局侦探由真人用户担任，我不是侦探。')
-        :'记录来自真人用户这一局游戏；角色自己的身份和行动只按本局身份表理解，不能把真人用户的操作当成我自己的操作。';
-      var summary=it.game==='murder'
-        ?('真人用户当侦探；我作为嫌疑人参与了【'+it.title+'】')
-        :(roamUserName()+'邀我玩了【'+it.title+'】');
-      var body=rec?shareRecText(rec,true,main.id,true):String(it.detail||'');
-      var preview='【这是真人用户游玩的一局。'+selfLine+'】\n'+
-        '时间：'+when(it.t)+'\n'+
-        '活动：'+it.title+'\n'+
-        (it.sub?('概况：'+it.sub+'\n'):'')+
-        '\n完整经过：\n'+body;
-      return addEvent(main.id,{
-        sourceKey:'game:'+it.id+':'+main.id,source:'game',t:it.t,
-        branchId:(c&&c.id!==main.id)?c.id:'',title:it.title,summary:summary,detail:'',
-        gameRecordId:it.id,detailMode:'record-ref',detailPreview:preview.slice(0,900)
-      });
+    return Promise.all(ids.map(async function(rawId){
+      try{
+        var c=chOf(rawId);var main=ownerOf(c);if(!main)return null;
+        var rec=it.record||null,selfP=rec?(((rec.players)||[]).filter(function(q){return q&&q.cid===main.id})[0]||null):null;
+        var selfLine=it.game==='murder'
+          ?(selfP?('我在本局扮演嫌疑人「'+selfP.gname+'」，侦探由真人用户担任。'):'这局侦探由真人用户担任，我不是侦探。')
+          :'记录来自真人用户这一局游戏；角色自己的身份和行动只按本局身份表理解，不能把真人用户的操作当成我自己的操作。';
+        var summary=it.game==='murder'
+          ?('真人用户当侦探；我作为嫌疑人参与了【'+it.title+'】')
+          :(roamUserName()+'邀我玩了【'+it.title+'】');
+        var body='';
+        try{body=rec?shareRecText(rec,true,main.id,true):String(it.detail||'')}catch(e){body=String(it.detail||'')}
+        var preview='【这是真人用户游玩的一局。'+selfLine+'】\n'+
+          '时间：'+when(it.t)+'\n'+
+          '活动：'+it.title+'\n'+
+          (it.sub?('概况：'+it.sub+'\n'):'')+
+          '\n完整经过：\n'+body;
+        return await addEvent(main.id,{
+          sourceKey:'game:'+it.id+':'+main.id,source:'game',t:it.t,
+          branchId:(c&&c.id!==main.id)?c.id:'',title:it.title,summary:summary,detail:'',
+          gameRecordId:it.id,detailMode:'record-ref',detailPreview:preview.slice(0,900)
+        });
+      }catch(e){
+        try{console.warn('这一局暂时没写进角色的洄游，稍后会自动补收',rawId,e)}catch(_){}
+        return null;
+      }
     }));
   });
   return Promise.all(jobs);
+}
+function gameRecordSyncPayload(r){
+  if(!r||!r.finished||!r.id)return null;
+  var cids=[];
+  (r.players||[]).forEach(function(p){if(p&&p.cid&&cids.indexOf(p.cid)<0)cids.push(p.cid)});
+  if(r.hostCid&&cids.indexOf(r.hostCid)<0)cids.push(r.hostCid);
+  if(!cids.length)return null;
+  var made=null;
+  try{if(window.ROAM_GAME_HELPERS&&typeof window.ROAM_GAME_HELPERS.make==='function')made=window.ROAM_GAME_HELPERS.make(r,true,cids[0])}catch(e){}
+  return {
+    id:r.id,game:r.game||'other',t:r.t||Date.now(),
+    title:(made&&made.title)||r.title||'游戏记录',
+    sub:(made&&made.sub)||'',
+    detail:(made&&made.detail)||'',
+    record:r,cids:cids
+  };
+}
+function syncGameRecord(r){
+  var payload=gameRecordSyncPayload(r);
+  return payload?syncGameRecords([payload]):Promise.resolve([]);
 }
 
 function gameMatchesRole(r,cid){
@@ -26716,17 +26745,23 @@ async function catchUpLatestGame(cid){
   try{
     list=(window.ROAM_GAME_HELPERS.records()||[]).filter(function(r){
       return r&&r.finished&&gameMatchesRole(r,main.id);
-    }).sort(function(a,b){return(Number(b.t)||0)-(Number(a.t)||0)});
+    }).sort(function(a,b){return(Number(b.t)||0)-(Number(a.t)||0)}).slice(0,8).reverse();
   }catch(e){return false}
   if(!list.length)return false;
-  var r=list[0],arr=await loadRecords(main.id),key='game:'+r.id+':'+main.id;
-  if(eventExists(arr,key))return false;
-  var payload=null;
-  try{payload=window.ROAM_GAME_HELPERS.make(r,true,main.id)}catch(e){return false}
-  if(!payload)return false;
-  payload.cids=[main.id];
-  var added=await syncGameRecords([payload]);
-  return !!(added&&added[0]);
+  var arr=await loadRecords(main.id),done=[];
+  list.forEach(function(r){
+    var key='game:'+r.id+':'+main.id;
+    if(eventExists(arr,key))return;
+    var payload=null;
+    try{payload=window.ROAM_GAME_HELPERS.make(r,true,main.id)}catch(e){}
+    if(!payload)return;
+    payload.record=r;
+    payload.cids=[main.id];
+    done.push(payload);
+  });
+  if(!done.length)return false;
+  var added=await syncGameRecords(done);
+  return !!(added&&added.some(function(one){return Array.isArray(one)&&one.some(Boolean)}));
 }
 
 function argsBrief(args){
@@ -27625,7 +27660,7 @@ W.ROAM={
   charEdit:charEdit,saveChar:saveChar,manual:manual,clearRecords:clearRecords,backfillFic:backfillFic,backfillGame:backfillGame,
   branchNew:branchNew,branchEdit:branchEdit,saveBranch:saveBranch,branchSummaryNow:branchSummaryNow,
   branchSummaryForQueue:branchSummaryForQueue,processForQueue:processForQueue,openBranch:openBranch,editBase:editBase,
-  addTarot:addTarot,addFic:addFic,syncGameRecords:syncGameRecords,trackMcp:trackMcp,
+  addTarot:addTarot,addFic:addFic,syncGameRecords:syncGameRecords,syncGameRecord:syncGameRecord,trackMcp:trackMcp,
   gameCopyStats:gameCopyStats,compactGameCopies:compactGameCopies,
   mainContextText:mainContextText,branchBanner:branchBanner,
   tick:tick
@@ -31345,7 +31380,7 @@ function recPut(list,opts){
     };
     save(LS_GAME,next);
     if(typeof scheduleBackup==='function')scheduleBackup();
-    if(window.ROAM&&typeof ROAM.syncGameRecords==='function'){
+    if(!(opts&&opts.skipRoamSync)&&window.ROAM&&typeof ROAM.syncGameRecords==='function'){
       var done=[];
       next.forEach(function(r){
         if(!r||!r.finished)return;
@@ -35298,6 +35333,7 @@ var WW_TIPS=[
 '【提醒】没有铜水；拍刀是狼队确认轮次领先后公开存活狼人身份、按玩家自己抿出的顺序报刀并加速结算。拍刀次数按有刀狼人数减一；守卫挡刀、女巫解药或毒药、猎人枪、梦魇逐夜恐惧和白狼王自爆带人等技能正常扣刀，结算后仍达成屠边才狼胜，否则拍刀失败、好人获胜；板子和警长规则见当前局面与补充。'
 ].join('\n');
 var WW_MECHANIC_DISPLAY_RULE='机械狼首夜学习后，表面身份立即变成它学到的身份；通灵师在同夜学习步骤之后查验，会看到这个学到的身份。具体是：没学习显示“机械狼”，学到普通小狼显示“狼人”，学到村民或神职则显示对应身份。只有学习得到的主动技能（查验、毒药、盾、连刀等）从下一夜起可用，不能把“技能次夜生效”误解成“身份伪装也次夜生效”。';
+var WW_MECHANIC_SKILL_RULE='全板只有这一只机械狼；“机械守卫/机械女巫/机械通灵师”只是它学到不同身份后的同一只机械狼，不是额外角色。学通灵师可查验表面身份；学女巫获得一次性毒药，没有解药；学守卫获得一次性机械盾，可以自守，能挡狼刀和女巫/机械毒，不能挡枪；学普通狼后首次接刀夜可双刀；学猎人当夜获得枪。';
 /* 【已删】原来那套「桌子上的手语」：面杀现在夜里可以正常说话，手语这一套整段删掉了。 */
 /* 这一局是不是「面杀」（没选过就是网杀，和以前一样） */
 function wwFaceOn(){var w=V.ww;return !!(w&&w.table==='face')}
@@ -35356,7 +35392,7 @@ function wwTipsBlock(){
   if(bd.wolfking)extra+='\n【白狼王】白天可自爆带走一人并立即入夜，限一次；尽量炸关键神职或自救。';
   if(bd.wolfkingdeath)extra+='\n【狼王】狼人阵营，和普通狼一起刀人。除被女巫毒死外，正式出局后可以带走一名存活玩家，也可以不发动。';
   if(bd.medium)extra+='\n【通灵师】每晚查验一名存活玩家的具体身份。第一次发言或尚无更具体的对手查验时，可以报确切身份，也可以只报“好人身份/神职金水/民及民以上金水”；第一次模糊不等于假验。对手已报更具体身份后，本人下一次发言仍拒绝用确切身份回应，会成为强烈狼点；目标已死时继续藏身份的收益更低。验到女巫、守卫等关键弱神时可以在合理时机暂不报具体职业。但真通灵师如果验到另一个“通灵师”，那只可能是学过通灵师技能的机械狼，必须直接报机械通灵师/机械狼/查杀。';
-  if(bd.mechanicwolf)extra+='\n【机械狼】狼人阵营，与小狼互不相认、不参加普通狼刀，小狼全灭后接刀。整局只能学习一名存活玩家一次。'+WW_MECHANIC_DISPLAY_RULE+'学猎人当夜获得枪。';
+  if(bd.mechanicwolf)extra+='\n【机械狼】狼人阵营，与小狼互不相认、不参加普通狼刀，小狼全灭后接刀。整局只能学习一名存活玩家一次。'+WW_MECHANIC_DISPLAY_RULE+WW_MECHANIC_SKILL_RULE;
   if(bd.dancer)extra+='\n【舞者】从第二夜起每晚选 3 名存活玩家进入舞池；每名玩家整局只能进入一次。舞池内按面具后的阵营比较，人数较少的一方出局；三人同阵营时舞会平安。只有舞者自己也在舞池时，舞池三人才当夜免疫狼刀；舞者没进池时没有狼刀免疫。舞者免疫女巫毒药。';
   if(bd.maskwolf)extra+='\n【假面】狼人阵营，不与普通狼见面，不参加狼队讨论和狼刀；三只普通狼全灭后接刀。从第二夜起每晚查验一人是否在舞池，并可给一人戴面具。面具只在该夜舞池内改变阵营，不影响预言家查验或真实胜负阵营；不能连续两晚给同一人戴面具。假面免疫女巫毒药。';
   if(bd.gravekeeper)extra+='\n【守墓人】每晚查验上一白天被投票放逐者的阵营，只知好人/狼人；第一夜、没有放逐或平票时没有结果。';
@@ -37194,7 +37230,7 @@ function wwBoardLine(){
     (b.wolfkingdeath?('（狼王属于狼人阵营，与普通狼一起行动。除被女巫毒死外，正式出局后可以带走一名存活玩家，也可以选择不发动。）'):'')+
     (b.scarletwolfking?('（猩红狼王属于狼人阵营，不能自爆，也不与普通狼互认、不参加普通狼刀；其余狼人全出局后接刀。每晚可给一名存活且未带印记的玩家附着“猩红之子”，可以选择自己，最多三名。新印记天亮公开，当夜不触发神职技能；已公开印记从下一夜起被神职技能选中时会因印记死亡。猩红狼王出局时，所有已附着者一同出局，包括当夜刚附着但尚未公开的人。）'):'')+
     (b.beehunter?('（蜂之狂猎从第二夜起可发动蜂刺，选择两名不同的其他存活玩家；可以跨夜重复选上一夜的人，但不能选自己。两狼则两名狼出局；一狼一好无效；两好则蜂之狂猎永久失去技能，但要到下一夜才会知道自己失能。可跳过不发动。）'):'')+
-    (b.mechanicwolf?('（机械狼属于狼人阵营，与小狼互不相认、不参加普通狼刀；小狼全灭后接刀。整局只能学习一名存活玩家一次；学习后表面身份立即变成学到的身份，只有主动技能次夜生效，学猎人当夜获得枪。）'):'')+
+    (b.mechanicwolf?('（机械狼属于狼人阵营，与小狼互不相认、不参加普通狼刀；小狼全灭后接刀。整局只能学习一名存活玩家一次；学习后表面身份立即变成学到的身份，只有主动技能次夜生效。'+WW_MECHANIC_SKILL_RULE+'）'):'')+
     (b.maskwolf?('（假面属于狼人阵营，不与普通狼见面，不参加狼队讨论和狼刀；三只普通狼全灭后接刀。从第二夜起每晚查验一人是否在舞池，并可给一人戴面具。面具只在该夜舞池内改变阵营，不影响预言家查验或真实胜负阵营；不能连续两晚给同一人戴面具。假面免疫女巫毒药。）'):'')+
     (b.medium?('（通灵师每晚查验一名存活玩家的具体身份；学过身份的机械狼会显示它学到的身份，没学过则显示机械狼。第一次公开或尚无更具体对手查验时，可报确切身份，也可只报“好人身份/神职金水/民及民以上金水”；第一次没有报具体神职不代表查验为假。对手已报更具体身份后，下一次仍拒绝确切回应会成为强烈狼点；目标死亡后继续藏身份的收益更低。但真通灵师验到另一个通灵师时，对方只可能是机械通灵师，必须直接报查杀。）'):'')+
     (b.gravekeeper?('（守墓人每晚查验上一白天被投票放逐者是好人还是狼人；第一夜和无人被放逐时没有结果。）'):'')+
@@ -37879,7 +37915,7 @@ function wwBadgeFlowStrategy(w,x){
   };
 }
 function wwBadgeFlowSequenceFromText(txt){
-  var s=String(txt||''),re=/(?:(?:警徽流|徽流|原计划)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验)(?:\s*(?:开|留|给|是|为|成|到|去))?\s*|(?:继续(?:按上次)?顺验|接着验|继续验|今晚验|今夜验|明晚验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}\s*号?(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2}\s*号?)*)/g;
+  var s=String(txt||''),re=/(?:(?:警徽流|徽流|原计划)(?:\s*(?:我|本人|本宫|朕))?\s*(?:开|留|给|是|为|改验(?:为|成|到|去|是)?|更新(?:为|成|是)?|调整(?:为|成|是)?)?\s*(?:[:：，,])?\s*|(?:下一验|下一轮验)(?:\s*(?:开|留|给|是|为|成|到|去))?\s*|(?:继续(?:按上次)?顺验|接着验|继续验|(?:今晚|今夜|明晚)(?:我|本人)?(?:要|会)?验)[^。！？!?；;\n]{0,20}?)\s*(\d{1,2}\s*号?(?:(?:\s*[、,，/和及与]\s*|[ \t]+)\d{1,2}\s*号?)*)/g;
   var m,best=null,bestScore=-99;
   while((m=re.exec(s))){
     var prefix=s.slice(Math.max(0,m.index-80),m.index);
@@ -37906,7 +37942,7 @@ function wwBadgePlanTargetFromText(txt){
   var clauses=String(txt||'').split(/[。！？!?；;\n]+/);
   for(var i=clauses.length-1;i>=0;i--){
     var c=clauses[i];
-    var m=c.match(/(?:顺延(?:到|为|成|至|先)?(?:验|查验|摸)?|先验|提前验|下一验(?!位)|下一轮验(?!位)|今晚验|今夜验|明晚验|准备验|计划验)\s*(\d{1,2})\s*号/);
+    var m=c.match(/(?:顺延(?:到|为|成|至|先)?(?:验|查验|摸)?|先验|提前验|下一验(?!位)|下一轮验(?!位)|(?:今晚|今夜|明晚)(?:我|本人)?(?:要|会)?验|准备验|计划验)\s*(\d{1,2})\s*号/);
     if(m)return Number(m[1])||0;
   }
   var flow=wwBadgeFlowSequenceFromText(txt);
@@ -42507,6 +42543,7 @@ function wwSeerDailyNextPlanText(w,p){
   var current=todayPlan||last;
   var flow=current?wwBadgeFlowSequenceFromText(current.row.text):[];
   var oldFlow=last?wwBadgeFlowSequenceFromText(last.row.text):[];
+  var plannedTarget=wwLastPlannedSeerTarget(p,w);
   var lastCheck=(p.check||[]).filter(function(c){
     return c&&Number(c.day)===Number(w.day)&&(p.role==='medium'?c.kind==='medium':!c.kind);
   }).slice(-1)[0];
@@ -42515,9 +42552,15 @@ function wwSeerDailyNextPlanText(w,p){
     return '\n【下一验本轮复核】你今天已经公开过计划'+(flow.length?('：'+flow.join('、')+'号'):'')+
       '。如果本轮再次发言前出现了新的身份声明、票向、团队变化或查验结果，要重新判断原目标是否仍是当前最值得验的位置；需要变化就明确说“原计划验A，我改验B，因为……”，不需要变化则明确说“下一验继续原计划”，不能装作没有计划。';
   }
+  var changed=!!(target&&plannedTarget&&target.uid!==plannedTarget.uid);
+  var planIntro=plannedTarget
+    ?('你上一轮最后一次公开计划是验 '+wwTag(plannedTarget)+(oldFlow.length?('（当时顺验 '+oldFlow.join('、')+'号）'):'')+'。')
+    :(oldFlow.length?('你上一轮公开计划是 '+oldFlow.join('、')+'号。'):'上一轮没有解析出完整顺验名单，本轮仍要重新给出一名下一验。');
   return '\n【下一验 / 警徽流本轮复核】'+
-    (oldFlow.length?('你上一轮公开计划是 '+oldFlow.join('、')+'号。'):'上一轮没有解析出完整顺验名单，本轮仍要重新给出一名下一验。')+
-    (target?(' 昨夜已经查验 '+wwTag(target)+'，先按真实验人结果报验。'):' 先报昨夜新增结果。')+
+    planIntro+
+    (target?(' 昨夜实际查验 '+wwTag(target)+'。'):' 先报昨夜新增结果。')+
+    (changed?('\n【昨夜改验核对】上次公开计划与昨夜实际查验不同。本轮报验必须先明确说“原计划验 '+wwTag(plannedTarget)+
+      '，我改验 '+wwTag(target)+'，因为……”，再报 '+wwTag(target)+' 的真实结果；不能只说“我没验原目标”而不解释改验。'):'')+
     '然后必须重新判断下一验：从今天最新发言、身份声明、票向和团队关系里找出仍未解决、验完最能改变狼坑或票局的位置。'+
     '旧警徽流只是上一版计划，不是固定路线；若新出现的深水、倒钩或身份冲突位更值得验，就明确改验并给原因，同时更新接徽方向。'+
     '若旧目标仍最值得验，也可以保留，但要说“继续原计划”并说明她为什么仍优先。不要机械按第一天顺验一路验下去，也不要把查验浪费在已确认金水、已经必出的狼或仍在场的对跳者身上。';
@@ -43760,7 +43803,7 @@ function wwSysFor(p,task){
 	     r==='wolfking'?'狼队成员。白天可自爆带走一人并立即入夜，限一次；被票前或能炸关键神职时用。':
 	     r==='wolfkingdeath'?'狼队成员，和普通狼互相认识、一起商量并刀人。除被女巫毒死外，正式出局后可以带走一名存活玩家，也可以不发动。平时优先隐藏身份；即将出局时衡量带走跳出的关键神职或能改变胜负的人，别为了泄愤带走低价值目标。':
 	     r==='scarletwolfking'?'狼人阵营。不能自爆，也不与普通狼互认、不进入狼队频道、不参加普通狼刀；其余狼人全部出局后接刀。每晚可给一名存活且未被附着的玩家附着“猩红之子”，可以选择自己，最多三名。新印记天亮公开，当夜不触发神职技能；已公开印记从下一夜起被预言家、女巫、守卫或蜂之狂猎选中时会因印记死亡。你出局时所有已附着者一起出局，包括当夜刚附着但尚未公开的人。':
-	     r==='mechanicwolf'?'狼人阵营，但普通小狼不认识你，你也不认识她们，不能进入狼队频道或参加普通狼刀。整局只能学习一名存活玩家一次；学习后立刻知道对方真实身份，通灵师从此会把你验成那个身份，主动技能次夜生效，学猎人的枪立即生效。小狼全灭后你接刀；学到普通狼时，首次接刀夜可以砍两刀。你就是全板唯一机械狼，任何其他玩家都不可能是机械狼；不要把别人标成机械通灵、机械守卫或机械女巫候选。':
+	     r==='mechanicwolf'?'狼人阵营，但普通小狼不认识你，你也不认识她们，不能进入狼队频道或参加普通狼刀。整局只能学习一名存活玩家一次；学习后立刻知道对方真实身份，通灵师从此会把你验成那个身份，主动技能次夜生效。小狼全灭后你接刀。'+WW_MECHANIC_SKILL_RULE+'你就是全板唯一机械狼，任何其他玩家都不可能是机械狼；不要把别人标成机械通灵、机械守卫或机械女巫候选。':
 	     r==='maskwolf'?'狼人阵营，但三只普通狼不认识你，你也不认识她们，不能进入狼队频道、不参加普通狼讨论和普通狼刀。三只普通狼全灭后你接刀。从第二夜起每晚查验一名玩家是否在舞池，并可给一名玩家戴面具；面具只在该夜舞池内改变阵营，不改变预言家查验或真实胜负阵营，不能连续两晚给同一人戴面具。你免疫女巫毒药。':
 	     r==='dancer'?'好人阵营。从第二夜起每晚必须选 3 名尚未进过舞池的存活玩家进入舞池；每名玩家整局只能进入一次，可进入玩家不足 3 人时无法发动。舞池内按面具后的阵营比较，人数较少的一方出局；三人同阵营时舞会平安。只有你自己也进入舞池时，舞池三人才当夜免疫狼刀；你没进池时没有狼刀免疫。你免疫女巫毒药。':
      '狼队成员。白天装好人，可悍跳、假金水、假查杀。悍跳前先过时间线：首夜验人发生在任何上警、发言和警徽表现之前，首验理由只能用盲选、头像、名字、座位、眼缘或历史印象，绝不能引用“上警积极、发言、警徽表现”等白天信息；每天只新增一夜查验，死讯后仍是同一天。'+
@@ -45484,6 +45527,7 @@ function wwSeerNightSurvivalAuditText(p,w,pool){
     '没有警徽时，活着就能公开新结果，死了也只是没有结果；因此应优先验最影响下一轮投票的未知位，不要机械兑现低信息价值的旧计划。');
   if(badge&&level==='高')L.push('· 你有警徽且死亡风险高：如果今天没有机会公开改计划，就要比较“新目标的信息收益”和“死后接徽者误读旧计划”的代价；如果白天已经明确更新过下一验和接徽方向，就按新计划执行。旧计划不是永久锁定。');
   else if(!badge)L.push('· 没有警徽就不存在“死后必须让接徽者看懂旧计划”的义务。旧计划是公开承诺，不是不能调整的锁票；改验后若今天还有发言机会，最好公开说明。');
+  if(planned&&planned!==p)L.push('· 如果你最终改验别人，第二天公开报验时必须先说“原计划验 '+wwTag(planned)+'，我改验X，因为……”，不能只报新结果。');
   return L.join('\n');
 }
 async function wwScarletMarkChoose(p){
@@ -45947,22 +45991,37 @@ function wwGoodWolfBaitText(w,p){
   if(!w||!p||p.isUser||wwIsWolf(p)||w.over)return '';
   var me=(w.players||[]).filter(function(x){return x&&x.isUser})[0]||null;
   if(!me||!me.alive)return '';
-  var rows=wwPublicEventRows(w).filter(function(r){
-    return r&&r.uid===me.uid&&Number(r.day)===Number(w.day)&&wwOpenWolfSelfClaimed(r.text)&&
+  var all=wwPublicEventRows(w).filter(function(r){return r&&r.uid===me.uid&&Number(r.day)<=Number(w.day)});
+  var rows=all.filter(function(r){
+    return Number(r.day)===Number(w.day)&&wwOpenWolfSelfClaimed(r.text)&&
       /(?:绑票|冲票|控场|人数够|站起来打|别演|不用演|一起投|跟我投|跟票|归票|票了|票\s*\d|投\s*\d|下\s*\d)/.test(String(r.text||''));
   });
-  if(!rows.length)return '';
-  var row=rows[rows.length-1],text=String(row.text||''),target='';
-  var ms=text.match(/(?:把\s*)?(\d{1,2})\s*号[^。！？!?；;\n]{0,18}(?:票|投|归票|归|出局|下)|(?:票|投|归票|归|下|出)\s*(\d{1,2})\s*号/g)||[];
-  for(var i=ms.length-1;i>=0;i--){
-    var one=String(ms[i]||''),mm=one.match(/(\d{1,2})/);
-    if(mm&&Number(mm[1])!==Number(me.seq)){target=Number(mm[1])+'号';break}
+  if(rows.length){
+    var row=rows[rows.length-1],text=String(row.text||''),target='';
+    var ms=text.match(/(?:把\s*)?(\d{1,2})\s*号[^。！？!?；;\n]{0,18}(?:票|投|归票|归|出局|下)|(?:票|投|归票|归|下|出)\s*(\d{1,2})\s*号/g)||[];
+    for(var i=ms.length-1;i>=0;i--){
+      var one=String(ms[i]||''),mm=one.match(/(\d{1,2})/);
+      if(mm&&Number(mm[1])!==Number(me.seq)){target=Number(mm[1])+'号';break}
+    }
+    return '【好人冒充狼的诱饵声明】\n'+
+      '· '+wwTag(me)+'在 '+row.ref+' 公开自称狼或机械狼'+(target?('，当前票口是 '+target):'')+'。她是真人座位，但这句话不能直接当成已翻牌自认。\n'+
+      '· 必须同时保留两条线：①她真是狼或机械狼，正在公开控票；②她是好人在冒充狼，试图让狼队接话、暴露或互投。\n'+
+      '· 如果你是好人，不能只因为她自称狼就机械投她。先看她此前是否持续给狼递话或坑好人；她的诱饵票口是否正好指向你本来也怀疑的狼位；她有没有要求所有好人跟票伤害好人；以及狼队实际是否接话合票。\n'+
+      '· 如果她前面的完整狼坑和这次目标一致，且当前狼队本就能控票直接推出好人，那么“好人冒充狼搏最后票口”是合理的高风险自救线，不能仅凭身份声明投她。只有她后续继续替狼带票、实际伤害好人且没有收线方案时，才按真狼或高风险目标处理。';
   }
-  return '【好人冒充狼的诱饵声明】\n'+
-    '· '+wwTag(me)+'在 '+row.ref+' 公开自称狼或机械狼'+(target?('，当前票口是 '+target):'')+'。她是真人座位，但这句话不能直接当成已翻牌自认。\n'+
-    '· 必须同时保留两条线：①她真是狼或机械狼，正在公开控票；②她是好人在冒充狼，试图让狼队接话、暴露或互投。\n'+
-    '· 如果你是好人，不能只因为她自称狼就机械投她。先看她此前是否持续给狼递话或坑好人；她的诱饵票口是否正好指向你本来也怀疑的狼位；她有没有要求所有好人跟票伤害好人；以及狼队实际是否接话合票。\n'+
-    '· 如果她前面的完整狼坑和这次目标一致，且当前狼队本就能控票直接推出好人，那么“好人冒充狼搏最后票口”是合理的高风险自救线，不能仅凭身份声明投她。只有她后续继续替狼带票、实际伤害好人且没有收线方案时，才按真狼或高风险目标处理。';
+  var probe=null,claim=null;
+  all.forEach(function(r){
+    if(Number(r.day)<Number(w.day)-1)return;
+    var s=String(r.text||'');
+    if(/(?:民以上|民及民以上|带身份|有身份|神职以上|你猜(?:去|吧)|猜去|诈(?:一下|身份|人)?|钓(?:鱼|狼)|故意说[^。！？!?；;\n]{0,12}身份|试探[^。！？!?；;\n]{0,12}身份)/.test(s))probe=r;
+    if(probe&&/(?:我是|我其实(?:就)?是|我(?:的)?底牌(?:就)?是|改口|说实话)[^。！？!?；;\n]{0,12}(?:村民|平民)/.test(s))claim=r;
+  });
+  if(!probe)return '';
+  return '【身份试探 / 好人诈身份】\n'+
+    '· '+wwTag(me)+'在 '+probe.ref+' 用“'+wwClipSpeech(probe.text,80,30)+'”试探身份'+
+    (claim?('，后来在 '+claim.ref+' 说是村民或平民'):'')+'。这只是她自己的口述变化，不是主持人翻牌。\n'+
+    '· 必须同时保留两条线：①她在骗狼、保狼或掩护队友；②她是好人故意报高身份，用来钓假通灵、试探狼位或挡刀。不能只因前后说法不同就判狼。\n'+
+    '· 重点看她是在骗谁：有没有假通灵或狼位顺着她的话报错，她后续票口有没有落在狼位，有没有继续拿假身份害好人。若她钓中假验后就收线并转向可疑位，不能把这次试探直接当狼证；只有持续靠假身份保狼、带错票且没有试探收益时，才提高狼面。';
 }
 function wwWolfBindVoteText(p){
   var w=V.ww;
@@ -50723,6 +50782,9 @@ async function wwPoliceSpeech(p,resay){
       (later.length?('如果按本局顺序排在你后面的人还有人跳'+claimName+'，同样按对跳狼处理，不能把她安排进警徽流。'):'')+
       '如果有人已经明确说验了你并给你查杀，不要反问“她凭什么知道我是狼”——对方已经声称验过你，这种反问会像没听懂规则。直接说“你对我的查杀是编的；我是真'+claimName+'，我验的是X”，再报'+claimName+'的验人结果和警徽流。'
     :'';
+  if(seerHint&&wwPoliceBoardShape(w).off.length>=3){
+    seerHint+='第一版警徽流优先补警下未知位；警下还有三个以上位置时，除有具体理由外，不要把两个以上验位压在尚未发言的警上后置位。警上接近满场时不受此限。';
+  }
   var orderHint=later.length
     ?'按本局“随机起点＋正序或逆序”的座位顺序，排在你后面还没发言的上警者有：'+later.map(wwNum).join('、')+'。可以条件式给她们压力，但不能把顺序本身或尚未发言当成身份证据，也不能当成她们已经跳'+claimName+'。'
     :'你已经是本局顺序里的最后一个上警发言者，后面没有其他竞选者了。不要再提“后面谁再跳'+claimName+'/后面还有人报验人”，直接回应已经发过言的竞选者。';
@@ -53066,8 +53128,20 @@ function wwSave(silent){
   }
   for(var k=0;k<list.length;k++){if(list[k]&&list[k].id===rec.id){i=k;break}}
   if(i>=0)list[i]=rec;else list.unshift(rec);
-  recPut(list.slice(0,80),(!unfinished&&rec.matchId)?{dropMissingFavorites:true}:undefined);
-  if(!unfinished)wwCareerRecord(rec);
+  var saveOpts={skipRoamSync:true};
+  if(!unfinished&&rec.matchId)saveOpts.dropMissingFavorites=true;
+  recPut(list.slice(0,80),saveOpts);
+  if(!unfinished){
+    wwCareerRecord(rec);
+    /* 对局结束后明确送一次洄游。自动补收仍会兜底，但不再依赖“历史记录长度刚好变化”。 */
+    try{
+      if(window.ROAM&&typeof ROAM.syncGameRecord==='function'){
+        Promise.resolve(ROAM.syncGameRecord(rec)).catch(function(e){
+          try{console.warn('这局暂时没写进洄游，下次打开会自动补收',e)}catch(_){}
+        });
+      }
+    }catch(e){}
+  }
   /* 【新】要是这局是角色拉她进的房间：打完了就往聊天里发一张战绩卡（只发一次） */
   if(!unfinished&&w.inviteFrom&&!w.inviteRecSent){
     w.inviteRecSent=true;
@@ -55058,7 +55132,7 @@ function wwInfoHTML(){
   if(b.hunter)rules.push(w.count===12?'猎人：被毒杀不能开枪；若她是最后一名神职，夜间被狼刀后按狼刀在先直接判狼人胜，不再获得开枪机会。':'猎人：被毒杀不能开枪。');
   if(b.medium)rules.push('通灵师：每晚查验一名存活玩家的具体表面身份。机械狼没学习时显示机械狼，学习后显示它学到的身份。第一次公开或尚无更具体对手查验时，可以选择报确切身份，也可以只报“好人身份/神职金水/民及民以上金水”；第一次模糊不等于假验。对手已报更具体身份后，下一次仍拒绝用确切身份回应会成为强烈狼点；目标死亡后继续藏身份收益更低。但真通灵师验到另一个通灵师时，对方只可能是机械通灵师，必须直接报查杀。');
   if(b.beehunter)rules.push('蜂之狂猎：从第二夜起可跳过或选择两名不同的其他存活玩家，可以跨夜重复选上一夜的人，但不能选自己。两狼则两名狼人出局；一狼一好无效；两好则永久失去技能，但要到下一夜才会知道自己已经失能。已公开的带印记目标被选中会因猩红之子在夜里出局。');
-  if(b.mechanicwolf)rules.push('机械狼：与小狼互不相认，小狼全灭后接刀；整局学习一名存活玩家一次。'+WW_MECHANIC_DISPLAY_RULE+'学猎人当夜获得枪。学守卫得到只能使用一次、可自守、能挡刀和毒的机械盾，不能挡枪。');
+  if(b.mechanicwolf)rules.push('机械狼：与小狼互不相认，小狼全灭后接刀；整局学习一名存活玩家一次。'+WW_MECHANIC_DISPLAY_RULE+WW_MECHANIC_SKILL_RULE);
   if(b.dancer)rules.push('舞者：从第二夜起每晚选 3 名尚未进过舞池的存活玩家；每名玩家整局只能进入一次。舞池内按面具后的阵营比较，人数较少的一方出局；三人同阵营时舞会平安。只有舞者自己也在舞池时，舞池三人才当夜免疫狼刀；舞者没进池时没有狼刀免疫。舞者免疫女巫毒药。');
   if(b.maskwolf)rules.push('假面：狼人阵营，不和普通狼见面，不参加普通狼讨论与狼刀；三只普通狼全灭后接刀。从第二夜起每晚查验一人是否在舞池，并可给一人戴面具。面具只在该夜舞池内改变阵营，不影响预言家查验或真实胜负阵营；不能连续两晚给同一人戴面具；假面免疫女巫毒药。');
   if(b.wolfkingdeath)rules.push('狼王：属于狼人阵营，与普通狼一起行动。除被女巫毒死外，正式出局后可以带走一名存活玩家，也可以选择不发动；带走猎人时，猎人仍按原规则决定是否开枪。');
