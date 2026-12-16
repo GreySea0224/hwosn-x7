@@ -31434,7 +31434,7 @@ var LS_WWRANK='wh_wwrank';
 var WW_RANK_WIN_POINTS=[20,16,12,10,8,7,6,5,4,3,2,1];
 var WW_RANK_LOSE_POINTS=[0,-4,-8,-10,-12,-14,-16,-18,-20,-22,-24,-26];
 function wwRankBlank(){
-  return {v:3,players:{},matches:{},standBackfillV:2,voteBackfillV:1,updatedAt:0};
+  return {v:3,players:{},matches:{},standBackfillV:3,voteBackfillV:1,updatedAt:0};
 }
 function wwRankPlayerKey(p){
   if(!p)return 'seat:unknown';
@@ -31506,24 +31506,37 @@ function wwRankStandRowsFromRecord(rec){
   });
   var verifiers=players.filter(function(p){return p&&(p.role==='seer'||p.role==='medium')});
   if(verifiers.length!==1)return [];
-  var trueP=verifiers[0],candidates={},hasUp=false,votes={};
+  var trueP=verifiers[0],candidates={},retired={},pkCandidates={},votes={},hasPk=false;
   var events=Array.isArray(rec.log)?rec.log:[];
-  var text=events.map(function(e){return typeof e==='string'?e:String(e&&e.text||'')}).join('\n');
-  var upRe=/上警\s*[：:]\s*([0-9 \t/、,，]+)/g,um;
-  while((um=upRe.exec(text))){
-    hasUp=true;
-    (um[1].match(/\d{1,2}/g)||[]).forEach(function(n){var p=bySeq[Number(n)];if(p)candidates[p.seq]=1});
+  function addSeats(dst,numText){
+    (String(numText||'').match(/\d{1,2}/g)||[]).forEach(function(n){
+      var p=bySeq[Number(n)];if(p)dst[p.seq]=1;
+    });
   }
+  (rec.policeAll||[]).forEach(function(uid){var p=byUid[uid];if(p&&p.seq)candidates[p.seq]=1});
+  (rec.policeRetired||[]).forEach(function(uid){var p=byUid[uid];if(p&&p.seq)retired[p.seq]=1});
   events.forEach(function(e){
-    if(!e||e.k!=='say'||!/【竞选发言】/.test(String(e.text||'')))return;
-    var p=byUid[e.who];
-    if(p&&p.seq)candidates[p.seq]=1;
+    if(!e)return;
+    var t=String(e.text||'');
+    if(e.k==='sys'){
+      var um=t.match(/上警\s*[：:]\s*([0-9号\s/、,，]+)/);
+      if(um)addSeats(candidates,um[1]);
+      var pm=t.match(/警长票平票\s*[：:]\s*([0-9号\s、,，]+)/);
+      if(pm)addSeats(pkCandidates,pm[1]);
+      var rm=t.match(/^\s*(?:🙇\s*)?(\d{1,2})\s*号[^。\n]{0,18}退水/);
+      if(rm)retired[Number(rm[1])]=1;
+      return;
+    }
+    if(e.k==='say'&&/^【竞选发言】/.test(t)){
+      var p=byUid[e.who];
+      if(p&&p.seq)candidates[p.seq]=1;
+    }
   });
   function putVote(voterUid,targetUid,round,source){
     var v=byUid[voterUid],t=byUid[targetUid];
     if(!v||!t||!v.seq||!t.seq)return;
-    candidates[t.seq]=1;
     round=Number(round)||1;
+    if(round>1)hasPk=true;
     var old=votes[v.uid];
     if(!old||round>old.round||(round===old.round&&source==='log')){
       votes[v.uid]={voterUid:v.uid,targetUid:t.uid,round:round,source:source};
@@ -31534,28 +31547,42 @@ function wwRankStandRowsFromRecord(rec){
     var m=meta[uid]||{};
     putVote(uid,m.target,Number(m.round)||1,'meta');
   });
-  var round=1;
-  String(text||'').split(/\n+/).forEach(function(line){
-    if(/警长票/.test(line))round=/PK后重投/.test(line)?2:1;
-    var re=/(\d{1,2}\s*号(?:\s*[、,，]\s*\d{1,2}\s*号)*)\s*(?:→|->|➡)\s*(\d{1,2})\s*号/g,m;
-    while((m=re.exec(line))){
-      var target=bySeq[Number(m[2])];
-      if(!target)continue;
-      (m[1].match(/\d{1,2}/g)||[]).forEach(function(n){
-        var voter=bySeq[Number(n)];
-        if(voter)putVote(voter.uid,target.uid,round,'log');
-      });
-    }
+  /* 只从真正的投票记录中读取票型，绝不从玩家发言里的“比如票型是……”抄票。 */
+  events.forEach(function(e){
+    if(!e||e.k!=='vote')return;
+    var raw=String(e.text||'');
+    if(!/警长票/.test(raw))return;
+    var round=/PK后重投/.test(raw)?2:1;
+    raw.split(/\n+/).forEach(function(line){
+      if(/PK后重投/.test(line))round=2;
+      else if(/警长票/.test(line)&&!/平票/.test(line))round=1;
+      var re=/(\d{1,2}\s*号(?:\s*[、,，]\s*\d{1,2}\s*号)*)\s*(?:→|->|➡)\s*(\d{1,2})\s*号/g,m;
+      while((m=re.exec(line))){
+        var target=bySeq[Number(m[2])];
+        if(!target)continue;
+        (m[1].match(/\d{1,2}/g)||[]).forEach(function(n){
+          var voter=bySeq[Number(n)];
+          if(voter)putVote(voter.uid,target.uid,round,'log');
+        });
+      }
+    });
   });
   var candSeats=Object.keys(candidates).map(Number).filter(Boolean);
-  if(!trueP.seq||candidates[trueP.seq]!==1||candSeats.length<2)return [];
-  var distinctTargets={};
-  Object.keys(votes).forEach(function(uid){distinctTargets[votes[uid].targetUid]=1});
-  if(!hasUp&&Object.keys(distinctTargets).length<2)return [];
+  if(!trueP.seq||!candidates[trueP.seq]||candSeats.length<2)return [];
+  var finalCandidates={};
+  candSeats.forEach(function(seq){if(!retired[seq])finalCandidates[seq]=1});
+  if(!Object.keys(finalCandidates).length)return [];
+  var finalRound=hasPk?2:1;
+  var active=hasPk?pkCandidates:finalCandidates;
+  if(hasPk&&!Object.keys(pkCandidates).length)return [];
+  if(!active[trueP.seq]||Object.keys(active).length<2)return [];
   var rows=[];
   Object.keys(votes).forEach(function(uid){
     var v=byUid[uid],x=votes[uid],target=byUid[x.targetUid];
-    if(!v||!target||candidates[v.seq]===1)return;
+    if(!v||!target||x.round!==finalRound)return;
+    /* 首轮只有从未上警的玩家能投；PK重投只有最终两名候选人不能投。 */
+    if((finalRound===1?candidates:active)[v.seq])return;
+    if(!active[target.seq])return;
     if(!wwRankStandGoodSide(v,byUid))return;
     var key=wwRankPlayerKey(v);
     rows.push({key:key,kind:wwRankPlayerKind(key,v),name:String(v.name||'玩家'),emoji:String(v.emoji||''),
@@ -31648,6 +31675,16 @@ function wwRankVoteApplyToState(s,rec,rows){
 function wwRankBackfillStand(){
   var s=wwRankLoad(),list=[],eligible=0,votes=0,voteGames=0,voteSamples=0;
   try{list=recStore()||[]}catch(e){}
+  /* 站边率每次从全部已完成战绩归零重建，不能只在旧累计数上加减；
+     否则旧版本曾记错、身份键变过或某局漏算时，错误会永远残留。 */
+  Object.keys(s.players).forEach(function(k){
+    var x=s.players[k];if(!x)return;
+    x.standGames=0;x.standCorrect=0;
+  });
+  Object.keys(s.matches).forEach(function(k){
+    var m=s.matches[k];if(!m)return;
+    m.standRows=[];m.standV=0;
+  });
   list.forEach(function(rec){
     if(!rec||rec.game!=='ww'||!(rec.finished||rec.winner||rec.endText))return;
     var rows=wwRankStandRowsFromRecord(rec);
@@ -31657,7 +31694,7 @@ function wwRankBackfillStand(){
     if(rows.length){eligible++;votes+=rows.length}
     if(voteRows.length){voteGames++;voteSamples+=voteRows.length}
   });
-  s.v=3;s.standBackfillV=2;s.standBackfillAt=Date.now();
+  s.v=3;s.standBackfillV=3;s.standBackfillAt=Date.now();
   s.voteBackfillV=1;s.voteBackfillAt=Date.now();
   s.standBackfillGames=eligible;s.standBackfillVotes=votes;
   s.voteBackfillGames=voteGames;s.voteBackfillSamples=voteSamples;
@@ -53292,6 +53329,7 @@ function wwSave(silent){
         readBoard:p.readBoard||'',readBoardVer:Number(p.readBoardVer)||0,readBoardDay:Number(p.readBoardDay)||0,readBoardLog:(p.readBoardLog||[]).slice(-6)};
     }),
     sheriffUid:w.sheriffUid||null,sheriff:(w.sheriff!==false),
+    policeAll:(w.policeAll||[]).slice(),policeRetired:(w.policeRetired||[]).slice(),
     wolfRoles:Object.assign({},w.wolfRoles||{}),wolfRolesDone:!!w.wolfRolesDone,
     log:wwHistoryLog(w.log,200),rec:wwTrimThink(w.rec,90),reacts:(w.reacts||[]).slice(),judge:w.judge||'',mvp:w.mvpUid||'',title:w.title||'',notes:Object.assign({},w.notes||{}),
     rank:w.rank||null,rankError:w._rankError||'',
