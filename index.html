@@ -37794,6 +37794,10 @@ function wwClaimIdentityRoles(txt,speakerSeq){
   var roleWords=WW_IDENTITY_ROLE_ORDER.map(function(r){return wwIdentityRoleName(r)}).join('|');
   var reported=new RegExp('((?:她|他|对方|该玩家|\\d{1,2}\\s*号)[^。！？!?；;\\n]{0,36}(?:说|称|表示|改口|自称|强调|复述|转述|引用|原话|意思))([，,：:\\s]{0,8})(我|本人)(?=[^。！？!?；;\\n]{0,24}(?:'+roleWords+'))','g');
   s=s.replace(reported,function(_,lead,gap,pron){return lead+gap+'转述中的她'});
+  /* “10号报我12号猎人”“10号查验我是猎人”是别人把结果报到我头上；
+     只有紧跟在报验动作后的“我”，才属于被转述者，不能算本人自称。 */
+  var reportedAfterCheck=new RegExp('((?:她|他|对方|该玩家|\\d{1,2}\\s*号)[^。！？!?；;\\n]{0,28}?(?:报验|查验|通灵|报|验|摸|查)(?:了)?\\s*)(我|本人)(?=\\s*(?:\\d{1,2}\\s*号?)?\\s*(?:(?:是|为|就是|才是)\\s*)?(?:真)?\\s*(?:'+roleWords+'))','g');
+  s=s.replace(reportedAfterCheck,function(_,lead){return lead+'转述中的她'});
   var clauses=s.split(/[。！？!?；;\n]+/);
   clauses.forEach(function(clause){
     WW_IDENTITY_ROLE_ORDER.forEach(function(role){
@@ -40040,12 +40044,14 @@ function wwIdentityTag(p){return p?(p.seq?p.seq+'号':'玩家'):'？'}
 function wwScribeClaimsText(w){
   if(!w||!w.scribe||!w.scribe.ran)return '';
   var claims=(w.scribe.claims||[]).slice(),by={},L=[],any=false;
+  var refs=wwScribeRefMap(w);
   var retiredSeats={};
   (w.players||[]).forEach(function(p){
     if(p&&w.seerRetractions&&w.seerRetractions[p.uid])retiredSeats[Number(p.seq)]=1;
   });
   claims.forEach(function(x){
     if(!x||!x.seat||!x.role)return;
+    if(!wwScribeClaimUsable(w,x,refs))return;
     if((x.role==='seer'||x.role==='medium')&&retiredSeats[Number(x.seat)])return;
     by[x.role]=by[x.role]||{};
     by[x.role][x.seat]=x;
@@ -40632,10 +40638,12 @@ function wwScribeNewRows(w){
 function wwScribeSys(w,rows){
   var old=w.scribe||wwEmptyScribe();
   var L=[];
+  var refs=wwScribeRefMap(w);
+  var oldClaims=(old.claims||[]).filter(function(x){return wwScribeClaimUsable(w,x,refs)});
   L.push('你是狼人杀对局的「场记 AI」。你不参加游戏，不猜真实身份，不使用上帝视角，只根据公开文本整理可核对记录。');
   L.push('【本局板子允许的身份】'+wwScribeRoleList(w)+'。只能使用这些身份代号。');
   L.push('【已有场记（可补充，不要无缘无故推翻）】\n'+
-    '身份声明：'+((old.claims||[]).slice(-20).map(function(x){return x.seat+'号='+x.role+'['+x.ref+']'}).join('；')||'暂无')+'\n'+
+    '身份声明：'+(oldClaims.slice(-20).map(function(x){return x.seat+'号='+x.role+'['+x.ref+']'}).join('；')||'暂无')+'\n'+
     '问题记录：'+((old.qa||[]).slice(-15).map(function(x){return x.target+'号·'+x.topic+'='+x.status+'['+((x.questionRefs||[]).join('/')||'?')+']'}).join('；')||'暂无'));
   L.push('【新增公开事件（每行都有编号，引用必须原样使用编号）】\n'+rows.map(function(r){
     return '['+r.ref+'] 第'+r.day+'天 · '+r.p.seq+'号 · '+r.p.name+'：'+String(r.text||'').slice(0,900);
@@ -40687,6 +40695,14 @@ function wwScribeSourceOk(row,seat,quote){
   if(!row||Number(row.p.seq)!==Number(seat)||!quote)return false;
   var a=wwScribeNormText(row.text),b=wwScribeNormText(quote);
   return b.length>=2&&a.indexOf(b)>=0;
+}
+function wwScribeClaimUsable(w,x,refs){
+  if(!w||!x||!x.seat||!x.role)return false;
+  var seat=Number(x.seat),quote=String(x.quote||'').trim();
+  if(!seat||!quote)return false;
+  var row=(refs||wwScribeRefMap(w))[String(x.ref||'')];
+  if(!row||!wwScribeSourceOk(row,seat,quote))return false;
+  return wwClaimIdentityRoles(quote,seat).indexOf(String(x.role))>=0;
 }
 function wwScribeAllowedRole(w,role){
   var b=wwBoard(w.count,w);
@@ -44779,7 +44795,7 @@ function wwLivingPublicSeerClaims(w){
     var r=data.seer[k];if(r&&r.p&&r.p.alive&&!seen[r.p.uid]){seen[r.p.uid]=1;out.push(r.p)}
   });
   ((w&&w.scribe&&w.scribe.claims)||[]).forEach(function(x){
-    if(!x||x.role!=='seer')return;
+    if(!x||x.role!=='seer'||!wwScribeClaimUsable(w,x))return;
     var p=wwPlayerByUidTarget(w,x.seat);
     if(p&&w.seerRetractions&&w.seerRetractions[p.uid])return;
     if(p&&p.alive&&!seen[p.uid]){seen[p.uid]=1;out.push(p)}
@@ -44792,7 +44808,7 @@ function wwLivingPublicMediumClaims(w){
     var r=data.medium[k];if(r&&r.p&&r.p.alive&&!(w.seerRetractions&&w.seerRetractions[r.p.uid])&&!seen[r.p.uid]){seen[r.p.uid]=1;out.push(r.p)}
   });
   ((w&&w.scribe&&w.scribe.claims)||[]).forEach(function(x){
-    if(!x||x.role!=='medium')return;
+    if(!x||x.role!=='medium'||!wwScribeClaimUsable(w,x))return;
     var p=wwPlayerByUidTarget(w,x.seat);
     if(p&&p.alive&&!(w.seerRetractions&&w.seerRetractions[p.uid])&&!seen[p.uid]){seen[p.uid]=1;out.push(p)}
   });
