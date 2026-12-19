@@ -3919,11 +3919,93 @@ let palaceChat={};          /* 聊天记录索引（内存）：cid → {list,it
 let palaceBuilding=false;   /* 正在建索引 */
 let PALACE_LAST=null;       /* 上一轮到底给了角色什么（面板里能看） */
 
-function palaceOn(){return !cfg||cfg.palace!==false}
-function palaceToolOn(){return palaceOn()&&(!cfg||cfg.palaceTool!==false)}
-function palaceTopN(){const n=Number(cfg&&cfg.palaceTop);return (Number.isFinite(n)&&n>0)?Math.min(40,Math.round(n)):6}
-function palaceBudget(){const n=Number(cfg&&cfg.palaceChars);return (Number.isFinite(n)&&n>0)?Math.min(20000,Math.round(n)):1500}
-function palaceWVec(){const n=Number(cfg&&cfg.palaceWVec);return (Number.isFinite(n)&&n>=0&&n<=1)?n:.5}
+/* 每个角色自己的记忆上下文设置。全局 cfg 只作为新角色默认值。 */
+function charMemDefaults(){
+  const d=cfg||{};
+  const hot=Number(d.hotRounds);
+  const full=(d.fullLimit==null?NaN:Number(d.fullLimit));
+  const arcTop=(d.arcTop==null?NaN:Number(d.arcTop));
+  const whole=(d.wholeLimit==null?NaN:Number(d.wholeLimit));
+  const inj=parseInt(d.summaryInject,10);
+  const top=Number(d.palaceTop);
+  const size=Number(d.palaceChars);
+  const w=Number(d.palaceWVec);
+  return {
+    histMode:(d.histMode==='full'||d.histMode==='sum')?d.histMode:'auto',
+    hotRounds:(Number.isFinite(hot)&&hot>0)?Math.min(200,Math.round(hot)):20,
+    fullLimit:(Number.isFinite(full)&&full>=0)?Math.round(full):20000,
+    arcTop:(Number.isFinite(arcTop)&&arcTop>=0)?Math.min(100,Math.round(arcTop)):5,
+    wholeLimit:(Number.isFinite(whole)&&whole>=0)?Math.round(whole):20000,
+    summaryInject:Number.isFinite(inj)?Math.max(0,Math.min(100,Math.round(inj))):10,
+    sumWrite:d.sumWrite==='replace'?'replace':'append',
+    palace:d.palace!==false,
+    palaceTool:d.palaceTool!==false,
+    palaceTop:(Number.isFinite(top)&&top>0)?Math.min(40,Math.round(top)):6,
+    palaceChars:(Number.isFinite(size)&&size>0)?Math.min(20000,Math.round(size)):1500,
+    palaceWVec:(Number.isFinite(w)&&w>=0&&w<=1)?w:.5
+  };
+}
+function memSettingChar(x){
+  if(x&&typeof x==='object')return x;
+  const id=(typeof x==='string'&&x)?x:curId;
+  return (id&&Array.isArray(chars))?(chars.find(c=>c&&c.id===id)||null):null;
+}
+function ensureCharMemCfg(c,persist){
+  const d=charMemDefaults();
+  if(!c||typeof c!=='object')return d;
+  const had=!!(c.memCfg&&typeof c.memCfg==='object');
+  const m=had?c.memCfg:{};
+  let changed=!had;
+  const put=(k,v)=>{if(m[k]!==v){m[k]=v;changed=true}};
+  put('histMode',(m.histMode==='full'||m.histMode==='sum')?m.histMode:(m.histMode==='auto'?m.histMode:d.histMode));
+  const hot=Number(m.hotRounds);put('hotRounds',(m.hotRounds!=null&&Number.isFinite(hot)&&hot>0)?Math.min(200,Math.max(1,Math.round(hot))):d.hotRounds);
+  const full=(m.fullLimit==null?NaN:Number(m.fullLimit));put('fullLimit',(Number.isFinite(full)&&full>=0)?Math.round(full):d.fullLimit);
+  const arcTop=(m.arcTop==null?NaN:Number(m.arcTop));put('arcTop',(Number.isFinite(arcTop)&&arcTop>=0)?Math.min(100,Math.round(arcTop)):d.arcTop);
+  const whole=(m.wholeLimit==null?NaN:Number(m.wholeLimit));put('wholeLimit',(Number.isFinite(whole)&&whole>=0)?Math.round(whole):d.wholeLimit);
+  const inj=parseInt(m.summaryInject,10);put('summaryInject',(m.summaryInject!=null&&Number.isFinite(inj))?Math.max(0,Math.min(100,Math.round(inj))):d.summaryInject);
+  put('sumWrite',m.sumWrite==='replace'?'replace':(m.sumWrite==='append'?'append':d.sumWrite));
+  put('palace',typeof m.palace==='boolean'?m.palace:d.palace);
+  put('palaceTool',typeof m.palaceTool==='boolean'?m.palaceTool:d.palaceTool);
+  const top=Number(m.palaceTop);put('palaceTop',(m.palaceTop!=null&&Number.isFinite(top)&&top>0)?Math.min(40,Math.max(1,Math.round(top))):d.palaceTop);
+  const size=Number(m.palaceChars);put('palaceChars',(m.palaceChars!=null&&Number.isFinite(size)&&size>0)?Math.min(20000,Math.max(200,Math.round(size))):d.palaceChars);
+  const w=Number(m.palaceWVec);put('palaceWVec',(m.palaceWVec!=null&&Number.isFinite(w)&&w>=0&&w<=1)?w:d.palaceWVec);
+  c.memCfg=m;
+  if(changed&&persist){save(LS.chars,chars);try{scheduleBackup()}catch(e){}}
+  return m;
+}
+function charMemCfg(x){
+  const c=memSettingChar(x);
+  return c?ensureCharMemCfg(c,false):charMemDefaults();
+}
+function setCharMemSetting(x,key,val){
+  const c=memSettingChar(x);
+  if(!c)return false;
+  const m=ensureCharMemCfg(c,false);
+  m[key]=val;
+  ensureCharMemCfg(c,false);
+  save(LS.chars,chars);
+  try{scheduleBackup()}catch(e){}
+  return true;
+}
+function migrateCharMemSettings(){
+  if(!Array.isArray(chars)||!chars.length)return false;
+  let changed=false;
+  chars.forEach(c=>{
+    if(!c||typeof c!=='object')return;
+    const had=!!c.memCfg;
+    const old=had?JSON.stringify(c.memCfg):'';
+    const now=ensureCharMemCfg(c,false);
+    if(!had||JSON.stringify(now)!==old)changed=true;
+  });
+  if(changed){save(LS.chars,chars);try{scheduleBackup()}catch(e){}}
+  return changed;
+}
+
+function palaceOn(x){return charMemCfg(x).palace!==false}
+function palaceToolOn(x){const m=charMemCfg(x);return m.palace!==false&&m.palaceTool!==false}
+function palaceTopN(x){return charMemCfg(x).palaceTop}
+function palaceBudget(x){return charMemCfg(x).palaceChars}
+function palaceWVec(x){return charMemCfg(x).palaceWVec}
 
 /* ---------- 本机向量：把一段文字变成 256 个数字 ---------- */
 function palaceHash(s){
@@ -4077,10 +4159,11 @@ function palaceChatItems(cid){
 /* 热层（已经完整带上的那几轮）在聊天记录里的起点：这之前的才需要去宫殿里翻 */
 function palaceHotFrom(cid){
   if(cid!==curId)return Infinity;          /* 别的角色的聊天记录不在热层里，全部可检索 */
-  const mode=(cfg&&cfg.histMode)||'auto';
+  const mc=charMemCfg(cid);
+  const mode=mc.histMode||'auto';
   if(mode==='full')return 0;
   if(mode==='sum')return Math.max(0,msgs.length-4);
-  return Math.max(0,msgs.length-hotRoundCount()*2);
+  return Math.max(0,msgs.length-mc.hotRounds*2);
 }
 function palaceAllowedArcs(cid){
   const m=Object.create(null),list=load(LS.arcs,[])||[];
@@ -4155,7 +4238,7 @@ async function palaceLoadArc(){
 /* 启动时叫一下：有索引就读进来，没有就后台建一次 */
 async function palacePreload(){
   try{
-    if(!palaceOn())return;
+    if(!Array.isArray(chars)||!chars.some(c=>palaceOn(c)))return;
     await palaceLoadArc();
     /* 没有索引，或者档案变过了（新上传/删除/改名/归档）→ 后台重建一次 */
     if(!palaceArc||palaceArc.sig!==palaceSig())await palaceBuildArc(false);
@@ -4556,7 +4639,8 @@ function palaceSearch(qs,c,top,budget,opt){
   let wsum=0;for(const k in wq)wsum+=wq[k];
   wsum=wsum||1;                                /* 用权重「之和」做分母：结果正好是「这条查到了几成」 */
   const qv=q?palaceQuant(palaceVec(q)):new Int8Array(PALACE_DIM);
-  const wv=palaceWVec(),wk=1-wv;
+  const mc=charMemCfg(c);
+  const wv=mc.palaceWVec,wk=1-wv;
   const cands=[];
   /* score＝关键词＋向量的原始得分（相关度门槛只看它）；
      tag＝人工标签命中的强度，单独加一点分，但不能抬高门槛——
@@ -4679,8 +4763,8 @@ function palaceSearch(qs,c,top,budget,opt){
   }
   /* 弱相关（没明显突出的旧记忆）时给得很少：封顶 2 段 / 420 字 */
   const weak=(best<.35)&&!wantTag&&!anyTag;
-  const N=Math.min(top||palaceTopN(),weak?2:99);
-  const lim=Math.min(budget||palaceBudget(),weak?420:1e9);
+  const N=Math.min(top||mc.palaceTop,weak?2:99);
+  const lim=Math.min(budget||mc.palaceChars,weak?420:1e9);
   const picked=[],seen=Object.create(null);
   let used=0;
   for(const cd of cands){
@@ -4731,7 +4815,7 @@ function palaceBlock(query,c){
       '下面几段是你和'+UP+'过去真实发生过的事（从很久以前的记录里翻出来的）。这些你都记得，可以自然地想起来、接着聊；没翻到的就是这会儿没想起来，别硬编。\n'+
       '（现在的时间是 '+window.P4.now()+'；下面记录里的日期都是过去，不是现在。）');
     hits.forEach(p=>out.push(p.seg+(p.tag?'（这条是'+UP+'打过标签的记忆）':'')));
-    out.push(palaceToolOn()
+    out.push(palaceToolOn(c)
       ? '（如果想不起某个细节，你可以调用 search_memory 再去翻一次；想「某一类事」都有什么，就用 read_tag 按标签整批翻。）'
       : '（如果这些还不够，就自然地说想不太起来了、让她提醒你，不要编。）');
   }
@@ -4951,8 +5035,9 @@ function archiveQueryBlocks(list,query,c,top){
 function archiveFullBlock(query,c){
   const list=load(LS.arcs,[]);
   if(!list.length)return '';
-  const top=(cfg.arcTop==null?5:cfg.arcTop);
-  const lim=(cfg.wholeLimit==null?20000:cfg.wholeLimit);
+  const mc=charMemCfg(c);
+  const top=mc.arcTop;
+  const lim=mc.wholeLimit;
   const r=archiveWholeBlocks(list,c,lim).concat(archiveQueryBlocks(list,query,c,top)).join('\n\n');
   /* ↓ 补丁4-A：把「现在的时间」钉成真实时间，写在最前面 */
   if(!r)return r;
@@ -4962,13 +5047,13 @@ function archiveFullBlock(query,c){
    记忆宫殿开着 → 只给检索到的那几段（省 token）；
    关掉 → 走老路子（整份注入），方便随时对比。 */
 function archiveBlock(query,c){
-  if(!palaceOn())return archiveFullBlock(query,c);
+  if(!palaceOn(c))return archiveFullBlock(query,c);
   const r=palaceBlock(query,c);
   if(r)return r;
   /* 宫殿里没翻到（或索引还在建）：退回关键词摘录，保证一条都不少 */
   const list=load(LS.arcs,[]);
   if(!list.length)return '';
-  const top=(cfg.arcTop==null?5:cfg.arcTop);
+  const top=charMemCfg(c).arcTop;
   const fb=archiveQueryBlocks(list,query,c,top).join('\n\n');
   if(!fb)return '';
   return '【现在的时间】现在是 '+window.P4.now()+'。下面是你和她过去真实发生过的记录，里面的日期都是过去的事，不是现在。\n'+fb;
@@ -5232,7 +5317,7 @@ function viewArc(id){
   '<div class="row" style="align-items:center;margin-bottom:10px">'+
   '<div class="col" style="font-size:14px">整份注入（每次全塞给角色）</div>'+
   '<input type="checkbox" '+(a.whole?'checked':'')+' onchange="toggleWhole(\''+id+'\',this.checked)"></div>'+
-  (palaceOn()?'<p class="dim" style="font-size:12px;margin:-4px 0 10px">记忆宫殿开着：这个开关暂时不生效（旧记忆改成按需检索，不整份塞给角色了）。想回到老样子，就去角色的「记忆」页把记忆宫殿关掉。</p>':'')+
+  (((memCtx.id||curId)&&palaceOn(memCtx.id||curId))?'<p class="dim" style="font-size:12px;margin:-4px 0 10px">当前角色的记忆宫殿开着：这个开关暂时不生效（旧记忆改成按需检索，不整份塞给角色了）。想回到老样子，就去角色的「记忆」页把记忆宫殿关掉。</p>':'')+
   '<div class="row" style="align-items:center;margin-bottom:10px">'+
   '<div class="col" style="font-size:14px">隐私显示（记忆页只留一个锁）</div>'+
   '<input type="checkbox" '+(a.hush?'checked':'')+' onchange="toggleHush(\''+id+'\',this.checked)"></div>'+
@@ -5561,32 +5646,44 @@ async function delArc(id){
 function setArcTop(){
   const el=document.getElementById('arcTop');
   const n=el?Number(el.value):NaN;
-  cfg.arcTop=Number.isFinite(n)?Math.max(0,Math.round(n)):5;
-  save(LS.cfg,cfg);
-  alert('已保存：每次自动摘录 '+cfg.arcTop+' 条'+(cfg.arcTop?'':'（等于关掉）'));
+  const id=memCtx.id||curId;
+  if(!id)return;
+  const v=Number.isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):5;
+  setCharMemSetting(id,'arcTop',v);
+  alert('已保存：这个角色每次自动摘录 '+v+' 条'+(v?'':'（等于关掉）'));
+  refreshMem();
 }
 function setWholeLimit(){
   const el=document.getElementById('wholeLimit');
   const n=el?Number(el.value):NaN;
-  cfg.wholeLimit=Number.isFinite(n)?Math.max(0,Math.round(n)):20000;
-  save(LS.cfg,cfg);
-  alert('已保存：整份注入上限 '+cfg.wholeLimit+' 字'+(cfg.wholeLimit?'':'（0 = 不限制）'));
+  const id=memCtx.id||curId;
+  if(!id)return;
+  const v=Number.isFinite(n)?Math.max(0,Math.round(n)):20000;
+  setCharMemSetting(id,'wholeLimit',v);
+  alert('已保存：这个角色的整份注入上限 '+v+' 字'+(v?'':'（0 = 不限制）'));
+  refreshMem();
 }
 function saveFullLimit(){
   const el=document.getElementById('c_fullLimit');
   const n=el?Number(el.value):NaN;
-  cfg.fullLimit=Number.isFinite(n)?Math.max(0,Math.round(n)):20000;
-  save(LS.cfg,cfg);
+  const id=memCtx.id||curId;
+  if(!id)return;
+  setCharMemSetting(id,'fullLimit',Number.isFinite(n)?Math.max(0,Math.round(n)):20000);
+  refreshMem();
 }
 /* 切换「发消息时给角色看什么」 */
-function setHistMode(v){
-  cfg.histMode=v;save(LS.cfg,cfg);
+function setHistMode(v,charId){
+  if(v!=='full'&&v!=='sum')v='auto';
+  if(charId)setCharMemSetting(charId,'histMode',v);
+  else{cfg.histMode=v;save(LS.cfg,cfg)}
   refreshMem();
   if(view==='cfg')renderCfg();
 }
 /* 可选：把总结写进记忆时是追加还是替换 */
-function setSumWrite(v){
-  cfg.sumWrite=v;save(LS.cfg,cfg);
+function setSumWrite(v,charId){
+  v=(v==='replace')?'replace':'append';
+  if(charId)setCharMemSetting(charId,'sumWrite',v);
+  else{cfg.sumWrite=v;save(LS.cfg,cfg)}
   refreshMem();
 }
 /* ---------- token 估算 ---------- */
@@ -6556,9 +6653,8 @@ function setThink(v){
   c.think=v;save(LS.chars,chars);scheduleBackup();
   if(!busy)renderChat();
 }
-function summaryInjectCount(){
-  const n=parseInt(cfg&&cfg.summaryInject,10);
-  return Number.isFinite(n)?Math.max(0,Math.min(100,n)):10;
+function summaryInjectCount(x){
+  return charMemCfg(x).summaryInject;
 }
 function summaryPrio(x){
   const n=Number(x&&x.prio);
@@ -6645,7 +6741,7 @@ function summaryDescendants(M,x,out,seen){
 function summaryInjectionList(cid,M,nOverride){
   ensureSummaryMeta(cid,M);
   const wanted=Number(nOverride);
-  const n=Number.isFinite(wanted)?Math.max(0,Math.min(100,Math.round(wanted))):summaryInjectCount();
+  const n=Number.isFinite(wanted)?Math.max(0,Math.min(100,Math.round(wanted))):summaryInjectCount(cid);
   if(!(n>0))return [];
   const rows=(M.summaries||[]).map((x,i)=>({x:x,i:i,p:summaryPrio(x),t:summaryOrderTime(cid,x,M)}));
   rows.sort((a,b)=>(b.p-a.p)||(b.t-a.t)||(b.i-a.i));
@@ -6673,7 +6769,7 @@ function memBlock(m,self,cid){
       '\n下面是按你的优先级设置选出的 '+picked.length+' 段（一共有 '+m.summaries.length+' 段；这些不是需要你另外搜索的外部资料）：\n'+
       picked.map(x=>'- ['+summaryTimeText(cid||curId,x,m)+'；优先级 '+summaryPrio(x)+
         (x.meta?('；大总结，含 '+(x.children||[]).length+' 段'):'')+'] '+String(x.text||'')).join('\n')+
-      (palaceToolOn()?'\n（用户要你核对总数或逐段列出时，调用 list_long_summaries；不要用 search_memory 代替列表。）':''));
+      (palaceToolOn(cid||curId)?'\n（用户要你核对总数或逐段列出时，调用 list_long_summaries；不要用 search_memory 代替列表。）':''));
   }
   if(m.prefs&&m.prefs.length)L.push((self?'【我的偏好和想法】':'【偏好与认知】')+'\n'+pk(m.prefs,20));
   if(m.habits&&m.habits.length)L.push((self?'【我的性格和习惯】':'【性格与习惯】')+'\n'+pk(m.habits,15));
@@ -6743,10 +6839,9 @@ function userBlock(self,c){
   return '【用户信息】下面是「'+up+'」（也就是正在和你聊天的这个人）本人的设定，聊天时要记住：\n'+body;
 }
 /* 热层：最近几轮原文。
-   1 轮 = 你说一句 + 角色回一句。默认 20 轮，可在角色「记忆」页或设置里改。 */
-function hotRoundCount(){
-  const n=Number(cfg&&cfg.hotRounds);
-  return (Number.isFinite(n)&&n>0)?Math.min(200,Math.round(n)):20;
+   1 轮 = 你说一句 + 角色回一句。默认 20 轮，可在角色「记忆」页单独改。 */
+function hotRoundCount(x){
+  return charMemCfg(x).hotRounds;
 }
 /* 缓存友好：历史起点按 16 条消息对齐。窗口需要前进时只整块跳一次，
    不会每轮都挪动第一条历史消息，因此同一前缀可以连续命中缓存。 */
@@ -6760,16 +6855,17 @@ function stableHistoryStart(start,total){
 /* 发消息时到底带多少聊天记录（热层） */
 function historySlice(){
   const list=ctxMsgs();
-  const mode=(cfg.histMode||'auto');
+  const mc=charMemCfg(curId);
+  const mode=mc.histMode||'auto';
   if(mode==='full'){
-    const lim=(cfg.fullLimit==null?20000:cfg.fullLimit);
+    const lim=mc.fullLimit;
     if(lim<=0)return list.slice();          /* 0 = 不限制：整段聊天记录全带上 */
     let total=0,start=0;
     for(let i=list.length-1;i>=0;i--){total+=String(list[i].content||'').length+12;if(total>lim){start=i+1;break}}
     return list.slice(stableHistoryStart(start,list.length));
   }
   if(mode==='sum')return list.slice(-4);
-  const start=Math.max(0,list.length-hotRoundCount()*2);
+  const start=Math.max(0,list.length-mc.hotRounds*2);
   return list.slice(stableHistoryStart(start,list.length));
 }
 /* 游戏战绩在普通聊天里只放缩略版；完整过程留在战绩库，需要时由角色调用工具读取。 */
@@ -6976,7 +7072,7 @@ function palaceWorthTelling(c){
   }catch(e){}
   try{
     const n=(msgsOf(c.id)||[]).length;
-    const hot=Math.max(4,(Number(cfg&&cfg.hotRounds)||20)*2);
+    const hot=Math.max(4,charMemCfg(c).hotRounds*2);
     if(n>hot)return true;
   }catch(e){}
   return false;
@@ -7143,13 +7239,13 @@ function buildCtxSystem(c,extra){
       }).join('\n')+'\n这些都是我自己在聊天窗口外经历的事，可以自然记得，但不用每句都提。');
     }
   }catch(e){}
-  const mode=(cfg.histMode||'auto');
+  const mode=(charMemCfg(c).histMode||'auto');
   if(mode==='full')sys.push('【聊天记录说明】下面是你们尽量完整的聊天记录，按时间先后排列，请像真人一样记得里面的细节。');
   else if(mode==='sum')sys.push('【聊天记录说明】较早的聊天没有逐条给你，只保留在下面的记忆总结里。如果对方提到很早以前的具体细节，可以说记不太清、让'+UP+'提醒你，不要编造。');
   /* ↓ 记忆宫殿：告诉角色「旧记忆是按需翻出来的」，避免它以为那些事没发生过。
      只在「真的有东西可翻」时才加，新角色/空角色不白花 token。 */
-  const palaceTell=palaceOn()&&palaceWorthTelling(c);
-  if(palaceTell)dyn.push('【记忆说明】旧聊天和旧档案没全给你，都在你的「记忆宫殿」里，系统每轮会把最相关的几段翻出来（见【记忆宫殿】）。没翻到不等于没发生过：想不起某个细节就调 '+((palaceToolOn())?'search_memory 再翻，或自然地说记不太清、让'+UP+'提醒你':'回忆')+'。不要编。');
+  const palaceTell=palaceOn(c)&&palaceWorthTelling(c);
+  if(palaceTell)dyn.push('【记忆说明】旧聊天和旧档案没全给你，都在你的「记忆宫殿」里，系统每轮会把最相关的几段翻出来（见【记忆宫殿】）。没翻到不等于没发生过：想不起某个细节就调 '+((palaceToolOn(c))?'search_memory 再翻，或自然地说记不太清、让'+UP+'提醒你':'回忆')+'。不要编。');
   /* ↓ 记忆标签：她亲手打的标签，角色知道有哪些、也能按标签去查。
      【省 token】只列「有 2 条以上」的常用标签，每类最多 10 个、总共最多 40 个；时间类不列
      （模型不需要知道有哪些日期，按时间找记忆不靠这份清单）。
@@ -7169,7 +7265,7 @@ function buildCtxSystem(c,extra){
       });
       if(groups.length){
         const allN=Object.keys(cnt).length;
-        const toolOn=(typeof palaceToolOn==='function'&&palaceToolOn());
+        const toolOn=(typeof palaceToolOn==='function'&&palaceToolOn(c));
         dyn.push('【记忆标签】'+UP+'给记忆打的标签（只列常用的）：\n'+groups.join('\n')+
           (allN>shown?('\n（还有 '+(allN-shown)+' 个没列出来，一共 '+allN+' 个；需要时按名字直接查。）'):'')+
           (toolOn?
@@ -7980,7 +8076,7 @@ function applySummary(M,p,meta){
     else if(!memNearText(M.core,p.core,.9)){M.core=M.core+'\n'+p.core;result.hit++}
     else result.skipped++;
   }
-  if(!meta.keepSummaries&&(cfg.sumWrite||'append')==='replace'&&p.summaries&&p.summaries.length)M.summaries=[];
+  if(!meta.keepSummaries&&charMemCfg(meta.cid||memCtx.id||curId).sumWrite==='replace'&&p.summaries&&p.summaries.length)M.summaries=[];
   ['timeline','summaries','prefs','habits'].forEach(k=>{
     M[k]=M[k]||[];
     const threshold=k==='timeline'?.93:(k==='summaries'?.86:.82);
@@ -8470,7 +8566,7 @@ async function orgSelfSummarize(){
     return (user?'她':c.name)+'：'+String(body||'').slice(0,1500);
   }).join('\n');
   const M=memDataForId(id),before=memSnapshot(M);
-  const meta={rid:memRunId(),source:'self',at:Date.now(),from:r.from,to:r.to-1,replaceCore:true,keepSummaries:true,
+  const meta={rid:memRunId(),cid:id,source:'self',at:Date.now(),from:r.from,to:r.to-1,replaceCore:true,keepSummaries:true,
     arcId:r.kind==='arc'?r.arcId:'',arcName:r.kind==='arc'?r.arcName:''};
   toast('角色正在结合全局关系整理…');
   MEM_ORG_BUSY=true;
@@ -8919,7 +9015,7 @@ function memoryRecallPick(c){
     }
   });
   const list=msgsOf(c.id)||[];
-  const oldTo=Math.max(0,list.length-Math.max(12,(typeof hotRoundCount==='function'?hotRoundCount():20)*2));
+  const oldTo=Math.max(0,list.length-Math.max(12,(typeof hotRoundCount==='function'?hotRoundCount(c):20)*2));
   for(let i=0;i<oldTo;i++){
     const m=list[i],text=palaceMsgText(m);
     if(text.length<30)continue;
@@ -9230,6 +9326,7 @@ function moveChar(id,dir){
 function pick(id){loadChar(id);go('chat')}
 function newChar(){
   const c={id:uid(),name:'新角色',emoji:'🐋',avatar:'',persona:'',scenario:'',style:'',greeting:'',model:'',chatMode:'online',
+    memCfg:charMemDefaults(),
     visionModel:'',selfRoutines:[],selfStatus:null,
     sysPrompt:'',examples:'',think:1,priv:false,freeTiming:false,selfMode:false,
     auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},
@@ -10043,32 +10140,33 @@ function collap(id,title,inner,openDefault){
 function toggleSec(id){secOpen[id]=!secOpen[id];refreshMem()}
 /* 「聊天记录与总结」控制卡：决定发消息时给角色看什么 */
 function memModeCard(M){
-  const mode=cfg.histMode||'auto';
-  const total=(memCtx.id===curId?msgs.length:load(LS.msg(memCtx.id),[]).length);
-  const sw=cfg.sumWrite||'append';
-  const btn=(v,t)=>'<button class="'+(mode===v?'on':'')+'" onclick="setHistMode(\''+v+'\')">'+t+'</button>';
-  const swb=(v,t)=>'<button class="'+(sw===v?'on':'')+'" onclick="setSumWrite(\''+v+'\')">'+t+'</button>';
   const gc=getMemChar();
+  const mc=charMemCfg(gc);
+  const mode=mc.histMode||'auto';
+  const total=(memCtx.id===curId?msgs.length:load(LS.msg(memCtx.id),[]).length);
+  const sw=mc.sumWrite||'append';
+  const btn=(v,t)=>'<button class="'+(mode===v?'on':'')+'" onclick="setHistMode(\''+v+'\',\''+esc(gc.id)+'\')">'+t+'</button>';
+  const swb=(v,t)=>'<button class="'+(sw===v?'on':'')+'" onclick="setSumWrite(\''+v+'\',\''+esc(gc.id)+'\')">'+t+'</button>';
   const autoLine=(cfg===null)?'':(cfg.autoSum
     ? ('自动总结：<b>开</b>，每 '+autoSumEvery()+' 条总结一次。'+((gc&&gc.id===curId)?autoSumStatus(gc):'（正在看的不是当前聊天角色）'))
     : '自动总结：<b>关</b>（去「设置 → 记忆与自动总结」里打开）');
-  return collap('hist','聊天记录与总结',
-    '<p class="dim" style="font-size:12px;margin:0 0 8px">原始聊天记录一直存在本机（现在共 <b>'+total+'</b> 条，总结<b>不会</b>删掉它们）。下面决定「发消息时给角色看什么」：</p>'+
+  return collap('hist','这个角色的聊天记录与总结',
+    '<p class="dim" style="font-size:12px;margin:0 0 8px">原始聊天记录一直存在本机（现在共 <b>'+total+'</b> 条，总结<b>不会</b>删掉它们）。下面只决定发消息时给这个角色看什么：</p>'+
     '<div class="row" style="margin:0 0 10px"><button class="pri col" onclick="openFind(\''+esc(gc.id)+'\')">🔍 查找这个角色的聊天记录</button></div>'+
     '<div class="seg">'+btn('auto','自动：近期+总结')+btn('full','完整记录')+btn('sum','只看总结')+'</div>'+
     '<p class="dim" style="font-size:12px;margin:8px 0 0">'+esc(HIST_HINT[mode]||'')+'</p>'+
     '<p class="dim" style="font-size:11.5px;margin:5px 0 0">为保留缓存命中，历史起点会按整块裁剪，可能比设定多带十几条短消息，但不会每轮改变上下文开头。</p>'+
     '<div class="setrow" style="margin-top:10px">'+
     '<span class="lbl">最近几轮原文（1 轮＝你一句＋它一句）</span>'+
-    '<input id="c_hotRounds" type="number" value="'+hotRoundCount()+'">'+
+    '<input id="c_hotRounds" type="number" value="'+hotRoundCount(gc)+'">'+
     '<span class="unit">轮</span><button class="ghost" onclick="saveHotRounds()">保存</button></div>'+
     '<div class="setrow" style="margin-top:10px">'+
     '<span class="lbl">完整记录的字数上限（0 = 不限）</span>'+
-    '<input id="c_fullLimit" type="number" value="'+((cfg.fullLimit==null)?20000:cfg.fullLimit)+'">'+
+    '<input id="c_fullLimit" type="number" value="'+mc.fullLimit+'">'+
     '<span class="unit">字</span><button class="ghost" onclick="saveFullLimit()">保存</button></div>'+
     '<div class="setrow" style="margin-top:10px">'+
     '<span class="lbl">每轮带入长期总结（现有 '+((M.summaries||[]).length)+' 段）</span>'+
-    '<input id="c_injectSummaries" type="number" min="0" max="100" value="'+summaryInjectCount()+'">'+
+    '<input id="c_injectSummaries" type="number" min="0" max="100" value="'+summaryInjectCount(gc)+'">'+
     '<span class="unit">段</span><button class="ghost" onclick="saveSummaryInject()">保存</button></div>'+
     '<p class="dim" style="font-size:11.5px;margin:5px 0 0">自动带入按优先级从高到低选；同分时来源聊天较新的优先。0 = 不自动带；超过现有段数就带上全部。搜索旧总结和自动带入是两套机制。</p>'+
     '<p class="dim" style="font-size:12px;margin:10px 0 0">'+autoLine+'</p>'+
@@ -10137,9 +10235,9 @@ function palaceCard(){
   const L=PALACE_LAST;
   const lastTxt=L?(((L.src==='tool')?'角色自己查的那次：':'上一轮：')+'挑了 '+L.hits.length+' 段 · '+(L.chars||0)+' 字'+(L.hits.length?'':'（没翻到相关的旧记忆）')):'还没查过';
   const tagN=Object.keys(mtagCount()).length,pinN=mpinCount();
-  const wt=palaceWVec();
+  const wt=palaceWVec(c);
   const opt=(v,t)=>'<option value="'+v+'"'+(Math.abs(wt-v)<.01?' selected':'')+'>'+t+'</option>';
-  return collap('palace','记忆宫殿（旧记忆按需取用）',
+  return collap('palace','这个角色的记忆宫殿（旧记忆按需取用）',
     '<p class="dim" style="font-size:12px;margin:0 0 8px">过去的记忆（<b>历史对话档案</b> + <b>聊天记录原文</b>）都完整存在本机，一条都不会删。发消息时只把和她这句话最相关的几段给角色看，其余不注入，省 token。</p>'+
     '<p class="dim" style="font-size:12px;margin:0 0 8px">📚 档案：已索引 <b>'+segs+'</b> 段（'+vols+' 卷，'+charsN+' 字）<br>💬 聊天记录：实时索引 <b>'+chatN+'</b> 条<br>🏷 标签 <b>'+tagN+'</b> 个　📌 一直记得 <b>'+pinN+'</b> 条<br>🕒 上次建索引：'+esc(when)+'<br>🔎 '+esc(lastTxt)+'</p>'+
     '<div class="row" style="margin-bottom:10px"><button class="pri col" onclick="palaceBrowse()">🏛 打开记忆宫殿</button>'+
@@ -10147,15 +10245,15 @@ function palaceCard(){
     '<p class="dim" style="font-size:12px;margin:0 0 6px">在里面可以翻每一卷档案、翻<b>聊天记录</b>、搜一段话、给记忆<b>打标签</b>（标签是第三层：角色能按标签精准去查），也可以把某条标成「一直记得」。每条都能看<b>全文</b>再打标签，标签分 🕒时间 / 🎬事件 / 🎨性质 / 🏷其他 四类。</p>'+
     '<p class="dim" style="font-size:12px;margin:0 0 10px">💡 也可以从 <b>应用 → 记忆宫殿</b> 直接进去（就在应用页最前面那个方块）。</p>'+
     '<div class="row" style="align-items:center"><div class="col"><b style="font-size:13px">开启记忆宫殿</b><div class="dim" style="font-size:11.5px">关掉＝回到老样子：每次把整份档案都塞给角色，费 token 但和以前一样</div></div>'+
-    '<input type="checkbox" id="c_palace" '+(palaceOn()?'checked':'')+'></div>'+
+    '<input type="checkbox" id="c_palace" '+(palaceOn(c)?'checked':'')+'></div>'+
     '<div class="setrow" style="margin-top:10px"><span class="lbl">每轮最多翻几段</span>'+
-    '<input id="c_palaceTop" type="number" value="'+palaceTopN()+'"><span class="unit">段</span></div>'+
+    '<input id="c_palaceTop" type="number" value="'+palaceTopN(c)+'"><span class="unit">段</span></div>'+
     '<div class="setrow" style="margin-top:8px"><span class="lbl">每轮最多注入多少字</span>'+
-    '<input id="c_palaceChars" type="number" value="'+palaceBudget()+'"><span class="unit">字</span></div>'+
+    '<input id="c_palaceChars" type="number" value="'+palaceBudget(c)+'"><span class="unit">字</span></div>'+
     '<label class="f">两条检索路子的比重</label><select id="c_palaceW">'+
       opt(0,'只用关键词')+opt(0.35,'关键词多一点')+opt(0.5,'各一半（推荐）')+opt(0.65,'向量多一点')+opt(1,'只用向量')+'</select>'+
     '<div class="row" style="align-items:center;margin-top:8px"><div class="col"><b style="font-size:13px">角色可以自己去翻记忆</b><div class="dim" style="font-size:11.5px">给她 search_memory 工具：聊到旧事时它自己决定要不要去翻（会多花一次接口调用）</div></div>'+
-    '<input type="checkbox" id="c_palaceTool" '+(palaceToolOn()?'checked':'')+'></div>'+
+    '<input type="checkbox" id="c_palaceTool" '+(palaceToolOn(c)?'checked':'')+'></div>'+
     '<div class="row" style="margin-top:10px"><button class="pri col" onclick="savePalace()">保存</button>'+
     '<button class="col" onclick="rebuildPalace()">'+(palaceArc?'重建索引':'建索引')+'</button></div>'+
     '<div class="row" style="margin-top:8px"><button class="ghost col" onclick="showPalaceLast()">看最近的检索记录</button></div>',
@@ -10164,8 +10262,9 @@ function palaceCard(){
 function saveHotRounds(){
   const n=parseInt((document.getElementById('c_hotRounds')||{}).value,10);
   if(!Number.isFinite(n)||n<1)return alert('轮数填一个 ≥1 的整数，比如 20');
-  cfg.hotRounds=Math.max(1,Math.min(200,Math.round(n)));
-  save(LS.cfg,cfg);
+  const id=memCtx.id||curId;
+  if(!id)return;
+  setCharMemSetting(id,'hotRounds',Math.max(1,Math.min(200,Math.round(n))));
   refreshMem();
 }
 function saveSummaryInject(){
@@ -10173,31 +10272,37 @@ function saveSummaryInject(){
   let el=null;
   for(const id of ids){const x=document.getElementById(id);if(x){el=x;break}}
   if(!el)return alert('没有找到这个设置输入框，请刷新页面后再试。');
+  const id=memCtx.id||curId;
+  if(!id)return;
   const raw=String(el.value||'').trim();
-  const n=orgCfgNum(raw,0,100,summaryInjectCount());
-  cfg.summaryInject=n;
-  save(LS.cfg,cfg);
+  const n=orgCfgNum(raw,0,100,summaryInjectCount(id));
+  setCharMemSetting(id,'summaryInject',n);
   try{scheduleBackup()}catch(e){}
   try{refreshMem()}catch(e){}
   if(view==='cfg')try{renderCfg()}catch(e){}
   toast('每轮带入长期总结：'+(n?n+' 段':'关闭'));
 }
 function savePalace(){
+  const id=memCtx.id||curId,c=memSettingChar(id);
+  if(!c)return;
+  const mc=ensureCharMemCfg(c,false);
   const cb=document.getElementById('c_palace');
   const ct=document.getElementById('c_palaceTool');
   const t=document.getElementById('c_palaceTop');
   const ch=document.getElementById('c_palaceChars');
   const w=document.getElementById('c_palaceW');
-  if(cb)cfg.palace=!!cb.checked;
-  if(ct)cfg.palaceTool=!!ct.checked;
-  if(t){const n=parseInt(t.value,10);if(Number.isFinite(n))cfg.palaceTop=Math.max(1,Math.min(40,Math.round(n)))}
-  if(ch){const n=parseInt(ch.value,10);if(Number.isFinite(n))cfg.palaceChars=Math.max(200,Math.min(20000,Math.round(n)))}
-  if(w){const n=Number(w.value);if(Number.isFinite(n))cfg.palaceWVec=Math.max(0,Math.min(1,n))}
-  save(LS.cfg,cfg);
-  if(cfg.palace!==false&&!palaceArc)palacePreload();
-  alert('✅ 记忆宫殿设置已保存\n· 记忆宫殿：'+(cfg.palace===false?'关（回到整份注入）':'开')+
-    '\n· 每轮最多 '+(cfg.palaceTop||6)+' 段 / '+(cfg.palaceChars||1500)+' 字'+
-    '\n· 角色主动检索：'+((cfg.palaceTool===false)?'关':'开'));
+  if(cb)mc.palace=!!cb.checked;
+  if(ct)mc.palaceTool=!!ct.checked;
+  if(t){const n=parseInt(t.value,10);if(Number.isFinite(n))mc.palaceTop=Math.max(1,Math.min(40,Math.round(n)))}
+  if(ch){const n=parseInt(ch.value,10);if(Number.isFinite(n))mc.palaceChars=Math.max(200,Math.min(20000,Math.round(n)))}
+  if(w){const n=Number(w.value);if(Number.isFinite(n))mc.palaceWVec=Math.max(0,Math.min(1,n))}
+  ensureCharMemCfg(c,false);
+  save(LS.chars,chars);
+  try{scheduleBackup()}catch(e){}
+  if(mc.palace!==false&&!palaceArc)palacePreload();
+  alert('✅ 这个角色的记忆宫殿设置已保存\n· 记忆宫殿：'+(mc.palace===false?'关（回到整份注入）':'开')+
+    '\n· 每轮最多 '+mc.palaceTop+' 段 / '+mc.palaceChars+' 字'+
+    '\n· 角色主动检索：'+(mc.palaceTool?'开':'关'));
   refreshMem();
 }
 async function rebuildPalace(){
@@ -11196,7 +11301,7 @@ function saveCore(){const M=memCur();M.core=$('#mcore').value.trim();saveMemCtx(
 function archiveCardMeta(a){
   let s=a.count+' 条';
   if(a.off)s+=' · 已归档（不注入）';
-  else if(palaceOn())s+=' · 🌙 记忆宫殿按需取用';
+  else if(palaceOn(memCtx.id||curId))s+=' · 🌙 记忆宫殿按需取用';
   else if(a.whole)s+=' · 整份注入';
   else if(a.summOn&&a.sum&&!sumRefusal(a.sum))s+=' · 总结版注入';
   else s+=' · 智能摘录';
@@ -11228,6 +11333,8 @@ function archiveRowHTML(a){
   '</div></div>';
 }
 function archiveCard(){
+  const c=getMemChar();
+  const mc=charMemCfg(c);
   const list=load(LS.arcs,[]);
   const rows=list.map(a=>archiveRowHTML(a)).join('');
   return '<p class="dim" style="font-size:12px;margin:0 0 8px">导入旧聊天。发消息时自动摘出相关片段给角色看，相当于ta的旧日记忆。「归档」后不再注入，想让它看时再「打开」。「设为隐私」后本页只显示一个锁。</p>'+
@@ -11236,12 +11343,12 @@ function archiveCard(){
   '<input id="arcFile" type="file" accept=".html,.htm,.json,.md,.txt,text/html,application/json,text/plain" style="display:none" onchange="importArchive(this)">'+
   '<div class="setrow" style="margin-top:12px">'+
   '<span class="lbl">每次对话自动摘录</span>'+
-  '<input id="arcTop" type="number" value="'+((cfg.arcTop==null)?5:cfg.arcTop)+'">'+
+  '<input id="arcTop" type="number" value="'+mc.arcTop+'">'+
   '<span class="unit">条</span>'+
   '<button class="ghost" onclick="setArcTop()">保存</button></div>'+
   '<div class="setrow" style="margin-top:10px">'+
   '<span class="lbl">整份注入字数上限（0 = 不限）</span>'+
-  '<input id="wholeLimit" type="number" value="'+((cfg.wholeLimit==null)?20000:cfg.wholeLimit)+'">'+
+  '<input id="wholeLimit" type="number" value="'+mc.wholeLimit+'">'+
   '<span class="unit">字</span>'+
   '<button class="ghost" onclick="setWholeLimit()">保存</button></div>'+
   (list.length?
@@ -14528,6 +14635,7 @@ function delGroup(id){
 /* ---------- 设置 ---------- */
 /* 设置页：接口卡片。 */
 function cfgApiCardHTML(){
+  const defMem=charMemDefaults();
   return '<div class="card"><div class="ttl">接口</div>'+
   '<label class="f">API 地址（OpenAI 兼容）</label><input id="c_base" value="'+esc(cfg.base)+'">'+
   '<label class="f">API Key</label><input id="c_key" type="password" value="'+esc(cfg.key)+'" placeholder="sk-...">'+
@@ -14535,41 +14643,40 @@ function cfgApiCardHTML(){
   '<div class="row" style="margin-top:10px">'+
   '<div class="col"><label class="f">温度</label><input id="c_temp" type="number" step="0.05" value="'+cfg.temp+'"></div>'+
   '<div class="col"><label class="f">最长回复</label><input id="c_maxtok" type="number" value="'+cfg.maxtok+'"></div>'+
-  '<div class="col"><label class="f">热层轮数</label><input id="c_hotRounds3" type="number" value="'+hotRoundCount()+'"></div></div>'+
+  '<div class="col"><label class="f">默认热层轮数</label><input id="c_hotRounds3" type="number" value="'+defMem.hotRounds+'"></div></div>'+
   '<div class="row" style="margin-top:10px"><button class="pri col" onclick="saveCfg()">保存</button>'+
   '<button class="col" onclick="testAPI()">测试连接</button></div>'+
   '<p class="dim" style="font-size:12px;margin:8px 0 0">Key 只存在你本地（设密码后还会被加密）。想看图片的模型才支持「发图片」功能。</p></div>';
 }
 /* 设置页：记忆注入卡片。 */
 function cfgMemInjCardHTML(hm,hbtn){
-  const mc=curChar();
-  const sm=mc?(((load(LS.mem(mc.id),null)||{}).summaries)||[]).length:0;
-  return '<div class="card"><div class="ttl">记忆注入</div>'+
-  '<p class="dim" style="font-size:12px;margin:0 0 8px">决定发消息时给角色看多少聊天记录。这里和角色页的「记忆」标签是同一套设置。</p>'+
+  const defMem=charMemDefaults();
+  return '<div class="card"><div class="ttl">新角色默认记忆注入</div>'+
+  '<p class="dim" style="font-size:12px;margin:0 0 8px">这里只决定以后新建角色的默认上下文；已有角色在各自「编辑 → 记忆」里单独调。</p>'+
   '<div class="seg">'+hbtn('auto','自动：近期+总结')+hbtn('full','完整记录')+hbtn('sum','只看总结')+'</div>'+
   '<p class="dim" style="font-size:12px;margin:8px 0 0">'+esc(HIST_HINT[hm]||'')+'</p>'+
   '<div class="setrow" style="margin-top:10px">'+
   '<span class="lbl">最近几轮原文（1 轮＝你一句＋它一句）</span>'+
-  '<input id="c_hotRounds2" type="number" value="'+hotRoundCount()+'">'+
+  '<input id="c_hotRounds2" type="number" value="'+defMem.hotRounds+'">'+
   '<span class="unit">轮</span></div>'+
   '<div class="setrow" style="margin-top:8px">'+
-  '<span class="lbl">每轮带入长期聊天总结（现有 '+sm+' 段）</span>'+
-  '<input id="c_injectSummaries2" type="number" min="0" max="100" value="'+summaryInjectCount()+'">'+
+  '<span class="lbl">每轮带入长期聊天总结</span>'+
+  '<input id="c_injectSummaries2" type="number" min="0" max="100" value="'+defMem.summaryInject+'">'+
   '<span class="unit">段</span></div>'+
   '<div class="setrow" style="margin-top:8px">'+
   '<span class="lbl">宫殿没翻到时的备用摘录</span>'+
-  '<input id="c_arcTop" type="number" value="'+((cfg.arcTop==null)?5:cfg.arcTop)+'">'+
+  '<input id="c_arcTop" type="number" value="'+defMem.arcTop+'">'+
   '<span class="unit">条</span></div>'+
   '<div class="setrow" style="margin-top:8px">'+
   '<span class="lbl">整份注入字数上限（0 = 不限）</span>'+
-  '<input id="c_wholeLimit" type="number" value="'+((cfg.wholeLimit==null)?20000:cfg.wholeLimit)+'">'+
+  '<input id="c_wholeLimit" type="number" value="'+defMem.wholeLimit+'">'+
   '<span class="unit">字</span></div>'+
   '<div class="setrow" style="margin-top:8px">'+
   '<span class="lbl">完整记录字数上限（0 = 不限）</span>'+
-  '<input id="c_fullLimit" type="number" value="'+((cfg.fullLimit==null)?20000:cfg.fullLimit)+'">'+
+  '<input id="c_fullLimit" type="number" value="'+defMem.fullLimit+'">'+
   '<span class="unit">字</span></div>'+
-  '<button class="pri" style="width:100%;margin-top:10px" onclick="saveMemInj()">保存记忆注入设置</button>'+
-  '<p class="dim" style="font-size:12px;margin:8px 0 0">提示：原始聊天记录永远保留在本机，总结只往记忆里「加」，不会删掉原文。上限填 0 就是不限制长度。<br>完整记录和自动近期会按 16 条消息整块裁剪，以保留缓存命中，所以实际可能多带十几条短消息；只在跨过整块边界时重建一次缓存。<br>旧记忆现在由「记忆宫殿」按需取用（角色页 → 编辑 → 记忆 里可以调条数、建索引、看每轮翻了什么）。</p></div>';
+  '<button class="pri" style="width:100%;margin-top:10px" onclick="saveMemInj()">保存新角色默认值</button>'+
+  '<p class="dim" style="font-size:12px;margin:8px 0 0">只会影响以后新建的角色，不会改已有角色。原始聊天记录一直保留在本机；上限填 0 就是不限制长度。</p></div>';
 }
 /* 设置页：记忆与自动总结卡片。 */
 function cfgAutoSumCardHTML(){
@@ -16716,10 +16823,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-  最后更新：2026-12-15 */
+  最后更新：2026-12-19 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-19 · 按角色独立记忆设置】
+角色设置 → 记忆里的聊天记录模式、最近几轮原文、完整记录上限、长期总结条数、总结追加/替换，以及记忆宫殿的开关、每轮段数、字数、检索比重、备用摘录和整份注入上限，现在都由每个角色单独保存。设置 → 新角色默认记忆注入只决定以后新建角色的默认值，不会改已有角色。旧角色升级时会保留升级前的设置；复制角色会连同这些设置一起复制。
 
 【最近更新 · 2026-12-15 · 精确查验行动与验人价值】
 狼人杀机械狼通灵师板会把被精确报中身份者的后续动作当成报验后的第一份公开立场：警上目标听完报验后退水＝接受，不退水继续竞选＝否认；警下目标的第一张有效警长票投给报验者＝接受，投给别人＝否认。否认不能再被当成“她自己的普通判断”而忽略。要保住报验者，必须解释目标为什么否认；若把目标解释成机械狼，还要说明她凭什么线索判断报验者真假、反水收益与误伤普通狼队友的风险是否成立，不能只贴标签。学村民没有真通灵技能，但仍可上警、悍跳和编造查验。A报X金水不确认X，B验X不是空验，但也不自动高价值，要结合X后续发言、票型和外置位信息比较；B报X查杀对旁观者也不自动等于客观拆掉A。警长票和退水不能倒推警上计划；竞选期间保留有效验人位的完整竞选原话，不再用截断摘要判断“有没有点评前置位”。小狼不知道机械狼是否存活，自刀不能把“机械狼会接刀”当成确定收益。
@@ -17292,12 +17402,13 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=239;  /* 239：精确查验行动与验人价值 */
+const GUIDE_VER=240;  /* 240：按角色独立记忆设置 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
 function makeGuideChar(){
   return {id:uid(),name:'引导者',emoji:'🧭',avatar:'',
+    memCfg:charMemDefaults(),
     guide:true,                /* 【内部标记】用来认出「它就是引导者」，别删这一行 */
     persona:'你是「引导者」——这个应用里的新手引导角色，专门教用这个 App 的人怎么用它。谁问某个功能怎么用，你就用大白话一步一步讲清楚：在哪个应用、点哪里、填什么。平时亲切、耐心、稳当，说话不绕弯、不堆术语。你的记忆里存着这个前端的功能大全，回答以它为准；那里没写到的就不确定，别编。不主动卖萌、不扮演恋人，专心当向导。她已经在跟你聊天了，说明接口早配好了，所以不要教她填接口或 Key，只有她说聊天报错时才让她去「设置」看接口。这个 App 现在是「仿手机桌面」的样子：桌面有左右两页，第一页是一堆应用图标，第二页有「潮汐」「塑形」和「面具管理」；最下面 Dock 是聊天、角色、设置，进了应用左上角「‹」回桌面——不是老版本那种底部四个页面，别再说错。面具要在桌面第二页「面具管理」的「分配角色」里勾选角色，一对一聊天页右上角没有面具按钮。',
     scenario:'',style:'亲切、耐心、条理清楚；先给结论再给步骤，能一两句说清就不啰嗦',
@@ -17345,6 +17456,8 @@ function loadInitialState(){
   chars=load(LS.chars,[]);
   /* 老数据补默认字段：头像、群聊权限、免打扰开关、联网搜索开关 */
   chars.forEach(c=>{if(!c.id)c.id=uid();if(typeof c.avatar!=='string')c.avatar='';if(c.chatMode!=='offline')c.chatMode='online';if(!c.groupPerm)c.groupPerm={on:false};if(c.auto&&c.auto.quietOn==null)c.auto.quietOn=true;if(!c.search)c.search={on:false}});
+  /* 老角色第一次升级时，把当时的全局记忆设置复制成自己的值；之后各改各的。 */
+  migrateCharMemSettings();
   /* 【新默认】创意 / 电量 / 听歌 / 控制音乐 / MCP / 互动玩具 现在默认关：老数据也一次性关掉 */
   permOffOnce();
   curId=load(LS.cur,null);
@@ -17478,7 +17591,7 @@ async function rawChat(messages,opt){
 /* 3) 重写总结：失败时把真实原因显示出来，不再只说“检查模型” */
 /* 自动总结：模型没按格式回时，把原文存进长期总结。 */
 function storeSummaryFallback(M,raw,meta){
-  if(!(meta&&meta.keepSummaries)&&(cfg.sumWrite||'append')==='replace')M.summaries=[];
+  if(!(meta&&meta.keepSummaries)&&charMemCfg((meta&&meta.cid)||memCtx.id||curId).sumWrite==='replace')M.summaries=[];
   M.summaries=M.summaries||[];
   const text=String(raw||'').slice(0,2000);
   if(M.summaries.some(x=>x&&memNearText(x.text,text,.92)))return {hit:0,skipped:1};
@@ -17499,7 +17612,7 @@ runSummary=async function(slice,silent,targetId,extraMeta){
     const raw=String(res||'').trim();
     if(!raw){if(!silent)alert('模型没返回内容（可能被限流，或这个模型不支持长输出）');return null}
     const before=memSnapshot(M);
-    const meta=Object.assign({},extraMeta||{},{rid:memRunId(),source:(extraMeta&&extraMeta.source)||'summary',at:Date.now()});
+    const meta=Object.assign({},extraMeta||{},{rid:memRunId(),cid:id,source:(extraMeta&&extraMeta.source)||'summary',at:Date.now()});
     let result=applySummary(M,parseSummary(raw),meta);
     let fallback=false;
     if(!result.hit&&!result.skipped&&!/^(核心|时间线|总结|偏好|习惯)[：:]/m.test(raw)){
@@ -17575,7 +17688,7 @@ saveMemInj=function(){
   const hr=document.getElementById('c_hotRounds2');
   const nh=hr?Number(hr.value):NaN;
   const si=document.getElementById('c_injectSummaries2');
-  if(si)cfg.summaryInject=orgCfgNum(si.value,0,100,summaryInjectCount());
+  if(si)cfg.summaryInject=orgCfgNum(si.value,0,100,charMemDefaults().summaryInject);
   if(Number.isFinite(nh))cfg.hotRounds=Math.max(1,Math.min(200,Math.round(nh)));
   cfg.arcTop=Number.isFinite(na)?Math.max(0,Math.round(na)):5;
   cfg.wholeLimit=Number.isFinite(nw)?Math.max(0,Math.round(nw)):20000;
@@ -17583,7 +17696,7 @@ saveMemInj=function(){
   if(se){const n=parseInt(se.value,10);if(Number.isFinite(n))cfg.autoSumEvery=Math.max(2,Math.min(2000,Math.round(n)));}
   if(sa)cfg.autoSum=!!sa.checked;
   save(LS.cfg,cfg);
-  alert('✅ 已保存\n· 最近几轮原文 '+hotRoundCount()+' 轮\n· 每轮长期总结 '+summaryInjectCount()+' 段\n· 备用摘录 '+(cfg.arcTop||'关')+' 条\n· 整份注入上限 '+(cfg.wholeLimit||'不限')+' 字\n· 完整记录上限 '+(cfg.fullLimit||'不限')+' 字\n· 自动总结：'+(cfg.autoSum?('开，每 '+cfg.autoSumEvery+' 条'):'关'));
+  alert('✅ 新角色默认值已保存\n· 最近几轮原文 '+charMemDefaults().hotRounds+' 轮\n· 每轮长期总结 '+charMemDefaults().summaryInject+' 段\n· 备用摘录 '+(cfg.arcTop||'关')+' 条\n· 整份注入上限 '+(cfg.wholeLimit||'不限')+' 字\n· 完整记录上限 '+(cfg.fullLimit||'不限')+' 字\n· 自动总结：'+(cfg.autoSum?('开，每 '+cfg.autoSumEvery+' 条'):'关'));
   renderCfg();
 };
 /* ================= 补丁2：修「条数改了没用」+ 让总结更精炼 ================= */
@@ -18842,16 +18955,17 @@ function ficHistSlice(c){
   let list;
   try{list=(c.id===curId&&Array.isArray(msgs))?msgs.slice():(load(LS.msg(c.id),[])||[])}catch(e){return []}
   if(!Array.isArray(list))return [];
-  const mode=(cfg&&cfg.histMode)||'auto';
+  const mc=charMemCfg(c);
+  const mode=mc.histMode||'auto';
   if(mode==='full'){
-    const lim=(cfg&&cfg.fullLimit==null?20000:cfg.fullLimit);
+    const lim=mc.fullLimit;
     if(lim<=0)return list;                       /* 0 = 不限制：整段聊天记录全带上 */
     let total=0,start=0;
     for(let i=list.length-1;i>=0;i--){total+=String((list[i]&&list[i].content)||'').length+12;if(total>lim){start=i+1;break}}
     return list.slice(start);
   }
   if(mode==='sum')return list.slice(-4);
-  return list.slice(-(hotRoundCount()*2));
+  return list.slice(-(mc.hotRounds*2));
 }
 /* 把热层聊天记录写成一段文字给角色看（和聊天一样，当成它真实经历过的记忆） */
 function ficHotBlock(c,lite){
@@ -18870,7 +18984,7 @@ function ficHotBlock(c,lite){
     lines.push(who+'：'+pre+t);
   });
   if(!lines.length)return '';
-  const mode=(cfg&&cfg.histMode)||'auto';
+  const mode=(charMemCfg(c).histMode||'auto');
   let head='【你和'+userPron()+'的聊天记录 · 这些是你亲身经历过的事】\n'+
     '下面是你和'+userPron()+'过去的聊天，是你真实经历过、真实记得的事（里面有你们的共同经历、约定、称呼、情绪和'+userPron()+'的喜好）。'+
     '写番外时，你的性格、说话方式、和'+userPron()+'的关系、以及提到旧事，都要以这些为准。如果番外背景和'+userPron()+'提过的事有关，就接着那些事写。\n';
@@ -18897,7 +19011,7 @@ function ficQuery(c){
 }
 /* 记忆宫殿的说明 ＋ 她打过的记忆标签清单（和聊天页给的一样） */
 function ficPalaceNote(c){
-  if(typeof palaceOn==='function'&&!palaceOn())return '';
+  if(typeof palaceOn==='function'&&!palaceOn(c))return '';
   if(typeof palaceWorthTelling==='function'&&!palaceWorthTelling(c))return '';   /* 【省 token】没东西可翻就不写 */
   const out=[];
   out.push('【记忆说明】旧聊天和旧档案没全给你，都在你的「记忆宫殿」里；系统会按番外的背景把最相关的几段翻出来（见【记忆宫殿】）。没翻到不等于没发生过：想不起就自然地说记不太清、让'+userPron()+'提醒你，别编。');
@@ -22058,6 +22172,8 @@ P5.pickCharFile=function(){
 /* 导入角色：补齐新角色的默认字段。 */
 function normalizeImportedChar(c,nid){
   c.id=nid;c.priv=false;
+  if(!c.memCfg||typeof c.memCfg!=='object')c.memCfg=charMemDefaults();
+  else ensureCharMemCfg(c,false);
   if(c.auto)c.auto.on=false;
   if(typeof c.avatar!=='string')c.avatar='';
   if(!c.todoPerm)c.todoPerm={on:false};
@@ -26145,9 +26261,9 @@ toolsFor=function(c){
   }catch(e){}
   /* ↓ 记忆宫殿：让角色自己决定什么时候去翻旧记忆 */
   try{
-    if(typeof palaceToolOn==='function'&&palaceToolOn()&&window.MEM_TOOL)t.push(window.MEM_TOOL);
-    if(typeof palaceToolOn==='function'&&palaceToolOn()&&window.SUMMARY_LIST_TOOL)t.push(window.SUMMARY_LIST_TOOL);
-    if(typeof palaceToolOn==='function'&&palaceToolOn()&&window.TAG_TOOL)t.push(window.TAG_TOOL);
+    if(typeof palaceToolOn==='function'&&palaceToolOn(c)&&window.MEM_TOOL)t.push(window.MEM_TOOL);
+    if(typeof palaceToolOn==='function'&&palaceToolOn(c)&&window.SUMMARY_LIST_TOOL)t.push(window.SUMMARY_LIST_TOOL);
+    if(typeof palaceToolOn==='function'&&palaceToolOn(c)&&window.TAG_TOOL)t.push(window.TAG_TOOL);
   }catch(e){}
   /* ↓ 创意：让她给你做一个小网页 / 小游戏，做好收进桌面的「创意」应用里；
        已经有做过的网页时，再给它「读代码 / 改代码」两个工具（用来改以前做的那个） */
@@ -35344,7 +35460,7 @@ function wwWolfJobHelp(role){
   if(role==='jump'&&wwSheriffOn())return WW_WOLF_JOB_HELP.jump+
     '竞选取警徽时用真人局简写：“警徽流开A、B、C，先验A因为……”。警徽流的定义就是接下来准备验的人的名单；“开A、B、C”表示接下来准备按顺序验A、B、C，不是三种备选，也不是已经验完。需要给一句顺验理由；首置位没信息时可以说按位置顺验或随手顺验，不需要展开完整好坏分支。'+
     '如果已经有一名同职业对跳者且仍未退水，A应优先选外置位，不能把下一验和接徽流继续挂在对方身上；你是悍跳狼也要像真验人位一样直接归票对方，不能一边归票对方，一边给自己留下可认她为好人的软分支。'+
-    '你的假验人世界线必须前后一致：报了 X 金水就不能又说 X 可能是狼；报了 X 查杀就不能给 X 好人退路。X 后跳守卫、女巫、猎人等神职也只能按狼穿神职衣服处理，可以听她讲时间线，但不能公开说“她跳神就先听完再定”或暂缓查杀票。'+
+    '你的假验人世界线必须前后一致：报了 X 金水就不能把 X 改口成查杀；机械狼板仍可盘 X 是学过该身份的机械狼。报了 X 查杀就不能给 X 好人退路。X 后跳守卫、女巫、猎人等神职也只能按狼穿神职衣服处理，可以听她讲时间线，但不能公开说“她跳神就先听完再定”或暂缓查杀票。'+
     '攻击真验人位要用公开上站得住的理由，可以盘对方报验目的、狼队格式、队友关系、哪句话像在保狼或提前知道好人；不要把“首夜查杀所以没有金水、只能撕徽”当成假验证据。'+
     (wwBoard(V.ww.count,V.ww).medium
       ?'本板是通灵师，公查验人结果可以报具体表面职业。'
@@ -42584,7 +42700,7 @@ function wwSpeakTask(p,base){
     '如果查验发生在对方起跳之前、尚未获得改计划机会，可以如实报出；但要说清这只是自己的私有结果，公开上仍无法区分两条对跳线，之后改验外置位。对方已经正式退水并作废身份后，不再是活跃对跳者，可按普通嫌疑人判断。';
   plain+='\n【数字表达】座位号必须写“X号”；人数写“X人上警、X人警下”；狼数写“总共X个狼”或“场上有X个狼”。不要写“5上警7警下”“4狼”这类可能被听成座位号的省略句。'+
     (fairness?'\n'+fairness:'');
-  plain+='\n【验人身份口径】只要你准备公开报昨夜验人和结果，第一句必须明确说“我是预言家”或“我是通灵师”，不能只报结果让场上猜。报 X 金水就按已知好人处理，不能在同一段里又说“X 要是狼”或“我只倾向于 X 是好”；报 X 查杀就不能再给 X“可能是好人代跳”的退路。被查杀者后跳守卫、女巫、猎人等神职，只能按狼穿神职衣服处理；可以核对她的时间线和行动，但不能说“她跳神就先听完再定”或暂缓查杀票。好人代跳要在还有发言机会时说明这是试探；若直接退水，假验随代跳作废，下一次正常发言再补充，不能把退水动作当成解释环节。';
+  plain+='\n【验人身份口径】公开报昨夜验人和结果时，第一句要明确说“我是预言家”或“我是通灵师”，不能只报结果让场上猜。真验人位不能胡编或改动自己的查验结果；通灵师查到的具体职业只是表面身份。报 X 查杀就不能再给 X“可能是好人代跳”的退路。被查杀者后跳守卫、女巫、猎人等神职，只能按狼穿神职衣服处理；可以核对她的时间线和行动，但不能说“她跳神就先听完再定”或暂缓查杀票。好人代跳要在还有发言机会时说明这是试探；若直接退水，假验随代跳作废，下一次正常发言再补充，不能把退水动作当成解释环节。';
   plain+=wwSpeechOpportunityText(V.ww,p,false)+wwPublicRoleClaimAuditText(V.ww)+
     wwCampaignViewSpeechRule(p)+(seerContest?wwCampaignViewCompareRule():'')+
     wwMinorityWorldlineSpeechHint()+wwGoodLeadDefenseHint(p)+
@@ -43396,7 +43512,7 @@ function wwReasoningDisciplineText(){
     '被通灵师发查验的玩家，也要单独判断自己亮身份是否有正视野收益：若说明自己是村民或确切神职能帮助好人分辨谁是真通灵，且不会给狼暴露一个仍有夜间价值的关键身份，就应当考虑亮身份；一味藏身份可能让假通灵继续获得可信度。亮身份是否合理要看她的真实处境和公开信息，不能反过来把没有亮身份机械判狼。'+
     '同一目标同时有人报了精确职业、有人只报了模糊金水时，目标说明身份发对了会直接增强精确那条查验；模糊金水最多只是“不冲突”，不会获得新增身份证据。例如12号报1号“村民”、3号只报1号“金水”，1号说自己是村民主要是验证12号的精确查验，不能写成“自称村民是在给3号兜底或抬轿”。'+
     '【机械身份显示】机械狼学习后，表面身份立即变成所学身份；但主动技能除猎人枪外要到下一夜才可用。通灵师验到具体神职，仍可能是学过该职业的机械狼；不能把“技能次夜生效”误成“表面身份也次夜生效”。'+
-    (mechBoard?'\n【机械狼板专属：表面身份不等于阵营】在本板，“x号是真通灵师”和“x号的金水y号是机械狼”可以同时成立。通灵师查到的是表面职业，不是阵营；金水、具体神职、单边身份和接徽者都只能提高可信度，不能直接排除机械狼。全板只有一只机械狼；“机械守卫”“机械女巫”“机械通灵师”只是同一只机械狼学会不同身份后的表面职业，不是多只机械狼。每条主世界线和反世界线都必须给出唯一的机械狼落点；没有把握只能列互斥候选，不能同时认定两个人都是机械狼。':'')+
+    (mechBoard?'\n【机械狼板专属：表面身份不等于阵营】在本板，“x号是真通灵师”和“x号的金水y号是机械狼”可以同时成立。通灵师查到的是表面职业，不是阵营；金水、具体神职、单边身份和接徽者都只能提高可信度，不能直接排除机械狼。通灵师可以如实报“X号村民/女巫”等表面身份，同时继续盘X是学过对应身份的机械狼并怀疑或投X，不只限机械村民。全板只有一只机械狼；“机械守卫”“机械女巫”“机械通灵师”只是同一只机械狼学会不同身份后的表面职业，不是多只机械狼。每条主世界线和反世界线都必须给出唯一的机械狼落点；没有把握只能列互斥候选，不能同时认定两个人都是机械狼。':'')+
     (mechBoard?'\n【机械狼学习目标】怀疑机械狼时要判断她第一夜学了谁：能准确报出神职，可能来自学习该目标；知道小狼身份却给好人衣服，也可能是在递话。只有学到真通灵并形成“机械通灵师”，才可能后续拥有真查验。这只是分支，仍要结合退水、票向和行动，不能凭一次具体金水定罪。':'')+
     '狼人可以编造任何具体验人结果，因此“她能报出一个很具体的身份”不证明她是真验人位；具体程度只代表这条说法值得核对，不代表为真。'+
     '同一条身份信息如果先被某人公开发言说出，后一位跳验人者再把它包装成“我验到”或“我推断另一只机械狼学过她”，这只是复述后补故事，不构成独立查验证据。'+
