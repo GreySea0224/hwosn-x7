@@ -16828,6 +16828,9 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
 
+【最近更新 · 2026-12-21 · 狼人发言不再混入草稿】
+狼人公开发言会把“身份盘、草稿纸、狼队计划”和真正说给全场听的话严格分开：草稿或【发言】顺序写反时也能正确拆开；如果公开发言夹带队友、分工、主火力、避验、留着改口等内部计划，程序会先要求重新写一段纯公开的话，仍漏出就删掉泄露句，不再把心里话说上台面。
+
 【最近更新 · 2026-12-21 · 刀通灵轮次与跟风核原话】
 狼人杀普通狼夜间会主动计算“公开通灵师/预言家持续验金水也仍是威胁”和守卫不能连守形成的回刀窗口，不再默认把守口不明的公开验人者排除为外置刀口；不能确认守卫守了谁，不等于默认有人守。AI 指控别人跟风、划水、随大流前，必须先核本人完整原话；结论和票向相同不等于跟风，只有连续多轮只复述、没有自己的怀疑、理由和票向才算具体跟风行为。摘要没显示不能当成本人没说过，空泛跟风理由不能单独作为主投理由。
 
@@ -17408,7 +17411,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=242;  /* 242：刀通灵轮次与跟风核原话 */
+const GUIDE_VER=243;  /* 243：狼人发言不再混入草稿 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -40812,9 +40815,44 @@ function wwSplitDraft(txt){
   var dm=wwGameMarkFind(t,['草稿纸']);
   var sm=wwGameMarkFind(t,['公开发言','发言']);
   if(dm&&sm&&sm.index>dm.index)return {draft:t.slice(dm.end,sm.index).trim(),say:t.slice(sm.end).trim()};
+  if(dm&&sm)return {draft:t.slice(dm.end).trim(),say:t.slice(sm.end,dm.index).trim()};
   if(sm)return {draft:t.slice(0,sm.index).replace(/【[^】]*】/g,'').trim(),say:t.slice(sm.end).trim()};
   if(dm)return {draft:t.slice(dm.end).trim(),say:''};
   return {draft:'',say:t};
+}
+var WW_WOLF_PLAN_LEAK_RE=/(?:(?:警徽流|验人|身份|金水|票口|警长票)[^。！？!?；;\n]{0,18}(?:避开|绕开)[^。！？!?；;\n]{0,8}队友\s*\d+\s*号|(?:把|让|拉)[^。！？!?；;\n]{0,18}(?:往|到)(?:我|我们|自己)这边|(?:金水|身份|验人)[^。！？!?；;\n]{0,20}(?:留着|留到)[^。！？!?；;\n]{0,12}(?:改口|改验|退路)|(?:火力|火力点|枪口)[^。！？!?；;\n]{0,12}(?:顶|压|冲)(?:在)?前面|(?:顺嘴|随便)踩[^。！？!?；;\n]{0,18}(?:显得|装得|看起来)(?:独立|客观)|不动真格|主火力(?:咬死|打|冲|推)|(?:别|不|不要)(?:去)?动[^。！？!?；;\n]{0,12}(?:那条线|这条线|金水线)|(?:^|[。！？!?；;\n])\s*自称(?:通灵师|预言家|女巫|守卫|猎人)[^。！？!?；;\n]{0,36}(?:警徽流|警长票|金水|查杀)|警长票投\s*\d+\s*号自己|我选前者(?:是|为)[^。！？!?；;\n]{0,18}我自己不信)/;
+function wwWolfPlanLeakClause(c){
+  var s=String(c||'');
+  if(!WW_WOLF_PLAN_LEAK_RE.test(s))return false;
+  if(/(?:原话|引用|转述|说漏|说露|露馅|暴露)/.test(s))return false;
+  if(/[“「『]/.test(s)&&/(?:说|称|讲|像|把|质疑)/.test(s))return false;
+  if(/(?:分工|队友|主火力|避开|绕开|别去动)[^。！？!?；;\n]{0,18}(?:说漏|暴露|露馅|不像)/.test(s))return false;
+  if(/(?:\d{1,2}\s*号|她|他|对方|有人)[^。！？!?；;\n]{0,18}(?:说|称|表示|像|把)[^。！？!?；;\n]{0,18}(?:分工|队友|主火力|避开|绕开|别去动)/.test(s))return false;
+  return true;
+}
+function wwWolfPlanLeakExists(txt){
+  var parts=String(txt||'').match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[];
+  return parts.some(wwWolfPlanLeakClause);
+}
+function wwStripWolfPlanLeak(txt,p){
+  if(!p||!wwIsWolf(p))return String(txt||'').trim();
+  var s=String(txt||'').replace(/\r/g,'').trim();
+  if(!s)return '';
+  var parts=s.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[];
+  var opening=-1;
+  for(var i=0;i<parts.length;i++){
+    var c=String(parts[i]||'').trim();
+    if(/^(?:我(?:是|就是|今天|先|这轮|目前|站|票|主票|最怀疑|怀疑|警徽流|验|不站|认为|觉得|想说|说明)|大家好|亮牌)/.test(c)){
+      opening=i;break;
+    }
+  }
+  if(opening>0){
+    var head=parts.slice(0,opening);
+    if(head.some(wwWolfPlanLeakClause))parts=parts.slice(opening);
+  }
+  return parts.filter(function(x){
+    return x&&!wwWolfPlanLeakClause(x)&&!/^[\s。！？!?；;，,、:：”’」』）)\]】]+$/.test(x);
+  }).join('').replace(/^[\s:：,，、;；\-—–]+/,'').trim();
 }
 function wwPublicStructureLeak(txt){
   var s=String(txt||'');
@@ -40824,7 +40862,10 @@ function wwStructureSpeechOnly(txt){
   var t=String(txt||'').replace(/\r/g,'').trim();
   if(!t)return '';
   var sm=wwGameMarkFind(t,['公开发言','发言']);
-  if(sm)return t.slice(sm.end).replace(/^[:：\s]+/,'').trim();
+  if(sm){
+    var stop=wwGameMarkFind(t,['草稿纸','身份盘','本轮新增'],sm.end);
+    return t.slice(sm.end,stop?stop.index:t.length).replace(/^[:：\s]+/,'').trim();
+  }
   if(wwGameMarkFind(t,['标题','本轮新增','身份盘','草稿纸']))return '';
   return wwPublicStructureLeak(t)?'':t;
 }
@@ -42802,7 +42843,7 @@ function wwSpeakTask(p,base){
     '阵营和具体职业分开写，没证据写未知；旧行无变化就只写“无变化”。'+multiSeerAsk+mechUniqueAsk+deceptionAsk+
     (wwPublicRoleCollisionText(V.ww)?'出现公开神职碰撞时，必须补一行“反世界线：两条线分别成立的条件”，不能只写一条闭环。':'')+
     '再写【草稿纸】：只有你看得到，写装身份、拉票、保谁、推谁。'+
-    '再写【发言】：说给大家听，不能泄露草稿纸。';
+    '再写【发言】：只能以角色本人第一人称直接说给全场听。绝不能在正文复述草稿摘要，不能出现“队友、避开队友、分工、主火力、别去动某条线、往我这边拉、以后好改口、装独立”等内部计划；不要先概括自己准备怎么跳再开始发言。';
   return plain+
     '\n如需核对旧原文，优先调用 search_werewolf_raw。一次发言最多查3次；指定座位没找到时会自动给全场相近原话和最早来源。只有工具不可用时，才用“【查原文】座位号 第几天 关键词”兜底。'+
     '\n【输出】'+titleAsk+noveltyAsk+(wwBoard(V.ww.count,V.ww).mechanicwolf
@@ -42811,7 +42852,7 @@ function wwSpeakTask(p,base){
     '阵营和具体职业分开写，没证据写未知；旧行无变化就只写“无变化”。'+multiSeerAsk+mechUniqueAsk+deceptionAsk+
     (wwPublicRoleCollisionText(V.ww)?'出现公开神职碰撞时，必须补一行“反世界线：两条线分别成立的条件”，不能只写一条闭环。':'')+
     '再写【草稿纸】：只有你看得到，写怀疑谁、信谁、觉得谁是神、想投谁。'+
-    '再写【发言】：说给大家听。';
+    '再写【发言】：直接以角色本人第一人称说给全场听；不要把身份盘或草稿纸复述进正文。';
 }
 /* 从模型输出里把【标题】拆出来（存到 p._lastSayTitle，写记录时一起带上） */
 function wwTakeTitle(p,raw){
@@ -43010,15 +43051,25 @@ function wwWolfDailySeerReminder(p,w){
 }
 async function wwGuardSpeechCompleteness(p,sys,out,actionAllow){
   out=wwStripInternalSpeechLeak(out);
-  if(!wwSpeechLooksCut(out))return out;
+  var leaked=!!(p&&!p.isUser&&wwIsWolf(p)&&wwWolfPlanLeakExists(out));
+  out=wwStripWolfPlanLeak(out,p);
+  if(!leaked&&!wwSpeechLooksCut(out))return out;
   var last=out;
   for(var pass=0;pass<2;pass++){
     try{
-      var ask=(pass?'上一版仍然没有形成完整句意。':'上一段公开发言最后停在了半句话。')+
-        '请保持原人设、已经核对的事实和原票向，像本轮第一次开口一样，从头写一段完整、可直接公开说的话。'+
-        '最后必须有明确句末标点，控制在适合桌游发言的长度；不要只补最后几个字，不要出现“重新说、我说错了、刚才那句、上一版”这类自指修补，不要提内部检查或系统提示。'+
-        (pass?'如果内容太多，就缩短为三到六句，只保留身份、核心判断和票向。':'')+
-        '上一版：'+String(last||'').slice(0,900);
+      var ask;
+      if(leaked){
+        ask='上一段公开发言夹带了狼队内部计划或草稿内容，玩家绝不能看到。'+
+          '请像本轮第一次开口一样从头写一段纯公开的话，只能以角色本人第一人称说身份、查验、怀疑、警徽流和票向。'+
+          '不要复述草稿摘要，严禁出现“队友、避开队友、分工、主火力、别去动某条线、留着以后好改口、显得独立、我自己不信”等内部计划；'+
+          '不要提上一版、重写、草稿纸、规则或系统提示。';
+      }else{
+        ask=(pass?'上一版仍然没有形成完整句意。':'上一段公开发言最后停在了半句话。')+
+          '请保持原人设、已经核对的事实和原票向，像本轮第一次开口一样，从头写一段完整、可直接公开说的话。'+
+          '最后必须有明确句末标点，控制在适合桌游发言的长度；不要只补最后几个字，不要出现“重新说、我说错了、刚才那句、上一版”这类自指修补，不要提内部检查或系统提示。'+
+          (pass?'如果内容太多，就缩短为三到六句，只保留身份、核心判断和票向。':'')+
+          '上一版：'+String(last||'').slice(0,900);
+      }
       var fixed=String(await wwCall(sys,ask,wwSayMax(),pass?.55:.62)||'').trim();
       var act=wwTakeSpeechActionMarkers(p,fixed,actionAllow);
       if(act.boom)return '';
@@ -43029,11 +43080,15 @@ async function wwGuardSpeechCompleteness(p,sys,out,actionAllow){
       var sp=wwSplitDraft(fixed);fixed=wwStripLead(sp.say||fixed);
       if(sp.draft)p.scratch=sp.draft;
       fixed=wwStripInternalSpeechLeak(fixed);
+      var fixedLeak=!!(p&&!p.isUser&&wwIsWolf(p)&&wwWolfPlanLeakExists(fixed));
+      fixed=wwStripWolfPlanLeak(fixed,p);
       if(fixed)last=fixed;
-      if(fixed&&!wwSpeechLooksCut(fixed))return fixed;
+      if(fixed&&!fixedLeak&&!wwSpeechLooksCut(fixed))return fixed;
+      leaked=fixedLeak;
     }catch(e){}
   }
   var kept=wwStripInternalSpeechLeak(last||out||'').trim();
+  kept=wwStripWolfPlanLeak(kept,p);
   var m=kept.match(/^[\s\S]*[。！？!?.…"'”’」』）)\]】]/);
   return m?m[0].trim():'';
 }
@@ -43129,6 +43184,7 @@ async function wwSpeak(p,sys,resay,actionOpts){
   }
   if(p&&!p.isUser)out=await wwGuardSpeechCompleteness(p,sys,out,actionAllow);
   if(p&&!p.isUser)out=wwStripInternalSpeechLeak(out);
+  if(p&&!p.isUser)out=wwStripWolfPlanLeak(out,p);
   if(!String(out||'').trim()){
     WW_LAST_ERROR='补全发言失败，没有生成可公开的完整正文';
     return '';
@@ -46801,6 +46857,7 @@ async function wwLastWords(p,resay){
   var out=(await wwCall(sys,'请留遗言。',wwSayMax(),.9))||'（'+wwTag(p)+' 没留下什么。）';
   if(p&&!p.isUser)out=await wwGuardSpeechCompleteness(p,sys,out);
   if(p&&!p.isUser)out=wwStripInternalSpeechLeak(out);
+  if(p&&!p.isUser)out=wwStripWolfPlanLeak(out,p);
   return out;
 }
 /* 真人玩家留遗言：规则里第一轮出局能留遗言，就让「你」自己在发言框里说一段（不想说可以跳过） */
