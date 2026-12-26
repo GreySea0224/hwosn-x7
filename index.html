@@ -3328,6 +3328,19 @@ const THINK_LEVELS=[
   {v:1,label:'正常',hint:''},
   {v:2,label:'深想',hint:'回复前先在内心深入思考、反复推敲，考虑周全后再作答，给出更有深度、更周到的回复。'}
 ];
+const CHAT_REASON_LEVELS=[
+  {v:'low',label:'省流'},
+  {v:'high',label:'标准'},
+  {v:'max',label:'最高'}
+];
+function chatReasonLevel(c){
+  const v=String((c&&c.reasonEffort)||'');
+  return (v==='low'||v==='high'||v==='max')?v:'high';
+}
+function chatReasonLabel(v){
+  v=String(v||'high');
+  return v==='low'?'省流':(v==='max'?'最高':'标准');
+}
 function thinkParams(c){
   const t=(c&&c.think==null)?1:c.think;
   if(t===0)return {temp:(cfg.temp!=null?cfg.temp:.85),maxtok:Math.max(200,Math.round((cfg.maxtok||900)*0.6))};
@@ -8732,7 +8745,7 @@ async function autoGenerate(c,forceNudge,tideMeta,extraTools){
   const autoHint=(c.auto&&c.auto.hint)?String(c.auto.hint).trim():'';
   /* 你填的「主动消息提示」在系统提示里也放一份，免得被忽略 */
   const extra=autoHint?('【主动消息提示（只在你主动发消息时生效）】这是'+userPron(c)+'写给你的要求，请照做：'+autoHint):'';
-  const tp=thinkParams(c);
+  const tp=thinkParams(c),cr=chatReasonLevel(c);
   const lastAI=tmsgs.slice().reverse().find(x=>x.role==='assistant'&&x.content);
   const lastMsg=tmsgs.length?tmsgs[tmsgs.length-1]:null;
   /* ↓ 关键：这句放在「最后一条消息」的位置，模型最容易看见 */
@@ -8751,7 +8764,7 @@ async function autoGenerate(c,forceNudge,tideMeta,extraTools){
       /* 主动消息和前台一样走完整工具循环；用户已经在角色权限里授权过的工具可以直接使用。 */
       let r=null;
       try{
-        r=await toolLoop(c,ctx,{signal:(curAbort?curAbort.signal:undefined),temp:tp.temp,maxtok:tp.maxtok,tools:tools})||{};
+        r=await toolLoop(c,ctx,{signal:(curAbort?curAbort.signal:undefined),temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,tools:tools})||{};
       }catch(e){
         if(e&&e.name==='AbortError')throw e;
       }
@@ -8765,13 +8778,13 @@ async function autoGenerate(c,forceNudge,tideMeta,extraTools){
       if(!out){
         const usedToolContext=!!(r&&r.messages);
         const followCtx=(usedToolContext?r.messages:ctx).concat([{role:'system',content:'（工具步骤已经结束。现在结合上面的结果，直接用我自己的口吻发 1-2 句自然的话；不要再调用工具。）'}]);
-        const followOpt={stream:true,model:modelOf(c),temp:tp.temp,maxtok:tp.maxtok,signal:(curAbort?curAbort.signal:undefined),
+        const followOpt={stream:true,model:modelOf(c),temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,signal:(curAbort?curAbort.signal:undefined),
           onDelta:d=>{out+=d},onReasoning:r2=>{reasoning+=r2},onUsage:u=>{usage=u}};
         if(usedToolContext){followOpt.tools=tools;followOpt.tool_choice='none'}
         await callAPI(followCtx,followOpt);
       }
     }else{
-      await callAPI(ctx,{stream:true,model:modelOf(c),temp:tp.temp,maxtok:tp.maxtok,signal:(curAbort?curAbort.signal:undefined),
+      await callAPI(ctx,{stream:true,model:modelOf(c),temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,signal:(curAbort?curAbort.signal:undefined),
         onDelta:d=>{out+=d},onReasoning:r=>{reasoning+=r},onUsage:u=>{usage=u}});
     }
     return String(out||'').trim();
@@ -9182,7 +9195,7 @@ function freeReplyCtx(c){
 }
 async function freeReplyDecide(c){
   let out='';
-  try{out=String(await callAPI(freeReplyCtx(c),{stream:false,model:modelOf(c),temp:.4,maxtok:80})||'')}
+  try{out=String(await callAPI(freeReplyCtx(c),{stream:false,model:modelOf(c),temp:.4,maxtok:80,reasoningEffort:chatReasonLevel(c)})||'')}
   catch(e){return {reply:true,wait:0}}                 /* 判断失败就当「马上回」，别把她晾着 */
   const m=out.match(/\{[\s\S]*\}/);
   if(!m)return {reply:true,wait:0};
@@ -9286,7 +9299,7 @@ function notify(title,body){
 /* 复制角色：设定/头像/风格/思考强度全照抄，聊天记录和记忆不复制 */
 function copyChar(id){
   const c=chars.find(x=>x.id===id);if(!c)return;
-  if(!confirm('复制「'+(c.name||'角色')+'」？\n设定、头像、说话风格、思考强度、自动发消息设置都会照抄一份。\n（聊天记录和记忆不会复制，是全新的空档案）'))return;
+  if(!confirm('复制「'+(c.name||'角色')+'」？\n设定、头像、说话风格、回复力度、DeepSeek 思考强度、自动发消息设置都会照抄一份。\n（聊天记录和记忆不会复制，是全新的空档案）'))return;
   const n=JSON.parse(JSON.stringify(c));
   n.id=uid();
   n.name=(c.name||'角色')+' 副本';
@@ -9345,7 +9358,7 @@ function newChar(){
   const c={id:uid(),name:'新角色',emoji:'🐋',avatar:'',persona:'',scenario:'',style:'',greeting:'',model:'',chatMode:'online',
     memCfg:charMemDefaults(),
     visionModel:'',selfRoutines:[],selfStatus:null,
-    sysPrompt:'',examples:'',think:1,priv:false,freeTiming:false,selfMode:false,
+    sysPrompt:'',examples:'',think:1,reasonEffort:'high',priv:false,freeTiming:false,selfMode:false,
     auto:{on:false,min:10,max:30,quietOn:true,quietStart:1,quietEnd:8,hint:''},
     memoryRecall:{on:false,minH:24,maxH:72,count:3,chars:1500},
     selfShapeCheck:{on:false,days:7,time:'23:30',lastAt:0,nextAt:0,lastError:'',lastChanges:[]},
@@ -9373,6 +9386,16 @@ function charChatModeCardHTML(c,id){
       '<button type="button" class="'+(offline?'pri':'ghost')+' col" data-chatmode-role="'+esc(id)+'" data-chatmode="offline" onclick="setCharChatMode(\''+id+'\',\'offline\')">线下聊天</button>'+
     '</div><div class="dim" id="e_chatmode_hint" style="font-size:11.5px;margin:8px 0 0">当前：'+(offline?'线下聊天 · 会显示括号表情/动作，可使用场景灰字':'线上聊天 · 默认模式')+'</div></div>';
 }
+function charDeepSeekReasonCardHTML(c){
+  const cur=chatReasonLevel(c);
+  return '<div class="card" style="margin:0 0 12px"><b>DeepSeek 思考强度</b>'+
+    '<div class="dim" style="font-size:11.5px;margin:3px 0 9px">每个角色单独保存。只对 DeepSeek 官方接口生效；其他接口会忽略。标准适合日常聊天，最高会更慢、更耗 token。</div>'+
+    '<div class="row" style="gap:8px">'+
+      CHAT_REASON_LEVELS.map(function(x){
+        return '<button type="button" class="'+(cur===x.v?'pri':'ghost')+' col" data-chat-reason-role="'+esc(c.id)+'" data-chat-reason="'+x.v+'" onclick="setCharReason(\''+c.id+'\',\''+x.v+'\')">'+esc(x.label)+'</button>';
+      }).join('')+
+    '</div><div class="dim" id="e_reason_hint" style="font-size:11.5px;margin:8px 0 0">当前：'+esc(chatReasonLabel(cur))+'</div></div>';
+}
 function setCharChatMode(id,mode){
   const c=(chars||[]).find(x=>x&&x.id===id);if(!c)return;
   c.chatMode=mode==='offline'?'offline':'online';
@@ -9389,6 +9412,23 @@ function setCharChatMode(id,mode){
   if(hint)hint.textContent='当前：'+(c.chatMode==='offline'?'线下聊天 · 会显示括号表情/动作，可使用场景灰字':'线上聊天 · 默认模式');
   toast(c.chatMode==='offline'?'已切换为线下聊天':'已切换为线上聊天');
 }
+function setCharReason(id,level){
+  const c=(chars||[]).find(x=>x&&x.id===id);if(!c)return;
+  const v=(level==='low'||level==='high'||level==='max')?level:'high';
+  c.reasonEffort=v;
+  save(LS.chars,chars);scheduleBackup();
+  const sheet=document.getElementById('sheet');
+  if(sheet){
+    Array.prototype.forEach.call(sheet.querySelectorAll('[data-chat-reason-role]'),function(b){
+      if(String(b.getAttribute('data-chat-reason-role')||'')!==id)return;
+      const on=String(b.getAttribute('data-chat-reason')||'')===v;
+      b.classList.toggle('pri',on);b.classList.toggle('ghost',!on);
+    });
+  }
+  const hint=document.getElementById('e_reason_hint');
+  if(hint)hint.textContent='当前：'+chatReasonLabel(v);
+  toast('DeepSeek 思考强度已切换为：'+chatReasonLabel(v));
+}
 /* 角色设定页：基础设定字段。 */
 function charBaseFieldsHTML(c){
   return '<div class="row"><div style="width:74px"><label class="f">emoji</label><input id="e_emoji" value="'+esc(c.emoji||'')+'"></div>'+
@@ -9404,7 +9444,7 @@ function charBaseFieldsHTML(c){
   '<label class="f">说话风格补充</label><input id="e_style" value="'+esc(c.style||'')+'">'+
   '<label class="f">额外系统提示（System Prompt，可覆盖上面）</label><textarea id="e_sys" placeholder="直接写给模型的规则。比如：全程用方言、每句不超过30字、别用emoji…">'+esc(c.sysPrompt||'')+'</textarea>'+
   '<label class="f">对话示例（可选，让角色模仿语气）</label><textarea id="e_examples" placeholder="写成对话：&#10;我：在干嘛&#10;'+esc(c.name||'角色')+'：躺着，怎么？">'+esc(c.examples||'')+'</textarea>'+
-  '<label class="f">思考强度（默认，聊天页也能随时切）</label><select id="e_think">'+
+  '<label class="f">回复力度（快答 / 正常 / 深想，聊天页也能随时切）</label><select id="e_think">'+
   '<option value="0"'+(c.think===0?'selected':'')+'>快答（直接回，省时间）</option>'+
   '<option value="1"'+((c.think==null||c.think===1)?'selected':'')+'>正常</option>'+
   '<option value="2"'+(c.think===2?'selected':'')+'>深想（多想一会，更深入）</option>'+
@@ -9558,6 +9598,7 @@ function editChar(id,tema){
   showSheet(tabs+
   charAvatarCardHTML(c,id)+
   charChatModeCardHTML(c,id)+
+  charDeepSeekReasonCardHTML(c)+
   charBaseFieldsHTML(c)+
   charAutoCardHTML(c,a,id)+
   optionalCharCard(charMemoryRecallCardHTML,c,id)+
@@ -9752,6 +9793,7 @@ function applyCharInputs(id){
   c.sysPrompt=v('e_sys').trim();
   c.examples=v('e_examples').trim();
   let th=parseInt(v('e_think'),10);c.think=([0,1,2].indexOf(th)>=0)?th:1;
+  if(['low','high','max'].indexOf(String(c.reasonEffort||''))<0)c.reasonEffort='high';
   c.thinkText=String(v('e_thinktxt')||'').trim();   /* 自定义「思考中」气泡文字，留空就用默认 */
   c.inputHint=String(v('e_inputhint')||'').trim().slice(0,60);   /* 当前角色专属的底部输入框提示 */
   c.greeting=v('e_greeting').trim();
@@ -16840,10 +16882,13 @@ function bindAppControls(){
 /* ================= 新手引导角色「引导者」的功能知识 =================
    【维护说明】以后前端加了新功能，就在这段 GUIDE_MEM_CORE 里补一句，
    第一次打开 App 的人会自动拿到最新的这一份知识（已经建过角色的老用户不受影响）。
-  最后更新：2026-12-24 */
+  最后更新：2026-12-26 */
 const GUIDE_MEM_CORE=`【这个前端是什么】
 这是一个「AI 角色聊天」前端：整个应用只有一个网页文件（index.HTML），不用安装，用手机浏览器打开就能用，界面是中文。
 所有数据和聊天记录都存在本机浏览器里（localStorage + IndexedDB），不上传云盘。所以换浏览器、换打开方式、清缓存以后可能看不到旧记录——重要聊天要先备份。
+
+【最近更新 · 2026-12-26 · 角色聊天的 DeepSeek 思考强度】
+普通聊天的角色设置最上方新增「DeepSeek 思考强度」三档按钮：省流＝low、标准＝high、最高＝max，每个角色单独保存，老角色默认标准。该设置用于这个角色的私聊主回复、工具循环、精简重试、主动消息和群聊主发言；“自己决定什么时候回”的判断也使用同一档位。记忆总结、标题、识图、搜索判断等后台辅助任务不跟着升级，避免额外耗时。只有 DeepSeek 官方接口会发送这个参数，其他接口会忽略。
 
 【最近更新 · 2026-12-24 · 概率推理纠偏与三档思考】
 狼人杀 AI 现在必须主动比较每条世界线的概率、风险和收益：算狼敢不敢发某种查验、造假代价、成功后收益以及机械狼反水是否合理，都是正常推理；不能只说“概率不一定”“只是弱线索”就跳过。规则里会压低概率和验人力度分量的说法已清理，改成按前提、变量、代价、收益和反证判断。机械狼通灵师板里，D1被精确报中身份的人，警上退水或第一张有效警长票就是报验后的第一行动：投报验者或退水＝接受，投别人或不退水＝否认；程序没有识别出具体索引时，这条规则也照样生效。狼人杀设置的“思考强度”改成三档：省流＝low、标准＝high、最高＝max，默认标准；场记和标题不思考，裁判继续用 high。最高档更慢、更费 token，不会删除完整对局原话。
@@ -17347,7 +17392,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 
 【角色（Dock 上那个「角色」）】
 点进去，最上面是「＋ 新建角色」。角色卡片：点一下进聊天，右上角 ✎ 改设定，长按可以拖动排序，有新消息的卡片上有小红点。角色分身也会作为普通角色卡片显示在这里，卡片上会标“分身”并写明本体是谁。
-每个角色能单独设定：线上/线下聊天模式、头像或 emoji、名字、人设、情境、说话风格、额外系统提示、对话示例、开场白、单独指定模型、看图模型、思考强度。看图模型留空时和旧版一样；填了以后，图片会先由它识图并转成文字，再交给聊天模型，所以可以「用擅长聊天的模型聊天，用擅长看图的模型看图」。
+每个角色能单独设定：线上/线下聊天模式、头像或 emoji、名字、人设、情境、说话风格、额外系统提示、对话示例、开场白、单独指定模型、看图模型、回复力度、DeepSeek 思考强度。看图模型留空时和旧版一样；填了以后，图片会先由它识图并转成文字，再交给聊天模型，所以可以「用擅长聊天的模型聊天，用擅长看图的模型看图」。
 每个角色还有一份自己的权限开关，主要有：自动发消息（按随机间隔主动找你；你关着这个前端、没打开的那段时间错过的，下次一打开会补上一条，按「现在」的时间发）、自己决定什么时候回、隐私角色、待办、群聊、朋友圈、创意、演绎记忆、看手机电量、看你在听什么歌、控制音乐、用 MCP 工具、允许角色自己控制潮汐（默认关）、允许角色新建指令（默认关）、邀请你玩游戏、联网搜索、互动玩具、画图。
 
 【桌面上的应用分别是干什么的】
@@ -17437,7 +17482,7 @@ const GUIDE_MEM_CORE=`【这个前端是什么】
 这段知识会随版本更新，新功能会补进来；她问的东西这里没有，就老实说没写到。`;
 /* 【引导者知识版本】以后给引导者补了新知识，把这个数字 +1：
    老账号上的引导者下次打开 App 会自动更新记忆（只动引导者自己，不碰别的角色）。 */
-const GUIDE_VER=247;  /* 247：概率推理纠偏与三档思考 */
+const GUIDE_VER=248;  /* 248：角色聊天的 DeepSeek 思考强度 */
 /* 【新手引导角色】第一次打开 App 时默认送的那个「引导者」，长这样：
    权限能开的都开，只关掉「自动发消息」「隐私角色」「角色自控潮汐」和「角色自己塑形」；
    「自己决定什么时候回」保持关（开了它可能觉得不用回，就不回你了）。 */
@@ -20316,7 +20361,7 @@ groupGenerate=async function(g,c,autoSay,customNudge){
     :'（继续群聊，现在轮到你发言，用你的身份发一条）'))});
   var out='',usage=null;
   try{
-    out=String(await callAPI(ctx,{stream:false,model:modelOf(c),temp:tp.temp,maxtok:Math.min(400,tp.maxtok||400),onUsage:function(u){usage=u}})||'').trim();
+    out=String(await callAPI(ctx,{stream:false,model:modelOf(c),temp:tp.temp,maxtok:Math.min(400,tp.maxtok||400),reasoningEffort:chatReasonLevel(c),onUsage:function(u){usage=u}})||'').trim();
   }catch(e){return null}
   var names=[c.name].concat(g.members.map(function(m){return nm(m.cid)}));
   out=cleanGroupOutput(out,names);
@@ -21555,7 +21600,7 @@ askAndAppend=async function(freeCid,opts){
       visionModel:visionUsed?String(c.visionModel||''):'',
       toolTrace:toolTrace.slice()
     });
-    const tp=thinkParams(c);
+    const tp=thinkParams(c),cr=chatReasonLevel(c);
     curAbort=new AbortController();
     const sig=curAbort.signal;
     try{
@@ -21568,7 +21613,7 @@ askAndAppend=async function(freeCid,opts){
       if(tools.length){
         thinkOn();                       /* 有工具时它要先去想/去调工具，先亮起「思考中」 */
         const baseCtx=buildCtx(c,extraPrompt);
-        const loopBase={signal:sig,temp:tp.temp,maxtok:tp.maxtok,tools:tools,onModel:m=>{usedModel=m}};
+        const loopBase={signal:sig,temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,tools:tools,onModel:m=>{usedModel=m}};
         let r=(await toolLoop(c,baseCtx,Object.assign({},loopBase,{forceTool:tideReq?'control_tide':''})))||{};
         let usedTools=(r.usedTools||[]).slice();
         toolTrace=(r.toolTrace||[]).slice();
@@ -21589,7 +21634,7 @@ askAndAppend=async function(freeCid,opts){
           }
           if(!out&&!tideReq){
             const ctx2=((r&&r.messages)||buildCtx(c,extraPrompt)).concat([{role:'system',content:'继续用中文、像发消息一样回复她。不要调用工具，直接说话。'}]);
-            await callAPI(ctx2,{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,onDelta:d=>{out+=d;a.classList.remove('typing');a.innerHTML=liveBubbleText(out);scrollDown()},onReasoning:rr=>{reasoning+=rr;thinkOn()},onUsage:u=>usage=u,onModel:m=>{usedModel=m}});
+            await callAPI(ctx2,{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,onDelta:d=>{out+=d;a.classList.remove('typing');a.innerHTML=liveBubbleText(out);scrollDown()},onReasoning:rr=>{reasoning+=rr;thinkOn()},onUsage:u=>usage=u,onModel:m=>{usedModel=m}});
           }
         }
         const tideDone=function(){
@@ -21616,7 +21661,7 @@ askAndAppend=async function(freeCid,opts){
           a.classList.remove('typing');sayOut(a,out);scrollDown();
         }
       }else if(!tideReq){
-        await callAPI(buildCtx(c),{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,onDelta:d=>{out+=d;a.classList.remove('typing');a.innerHTML=liveBubbleText(out);scrollDown()},onReasoning:r=>{reasoning+=r;thinkOn()},onUsage:u=>usage=u,onModel:m=>{usedModel=m}});
+        await callAPI(buildCtx(c),{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,onDelta:d=>{out+=d;a.classList.remove('typing');a.innerHTML=liveBubbleText(out);scrollDown()},onReasoning:r=>{reasoning+=r;thinkOn()},onUsage:u=>usage=u,onModel:m=>{usedModel=m}});
       }else{
         out='（这次没有实际创建潮汐排期，因为潮汐工具当前不可用。请检查角色潮汐控制权限和全局自动发消息开关。）';
       }
@@ -21631,7 +21676,7 @@ askAndAppend=async function(freeCid,opts){
         var aborted0=!!(e&&(e.name==='AbortError'||/abort/i.test(e.message||'')));
         if(!aborted0&&!out&&!tideReq&&!opts.instructionEvent){
           out='';reasoning='';usage=null;
-          await callAPI(buildCtxLite(c),{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,
+          await callAPI(buildCtxLite(c),{stream:true,model:modelOf(c),signal:sig,temp:tp.temp,maxtok:tp.maxtok,reasoningEffort:cr,
             onDelta:d=>{out+=d;a.classList.remove('typing');a.innerHTML=liveBubbleText(out);scrollDown()},
             onReasoning:rr=>{reasoning+=rr;thinkOn()},
             onUsage:u=>{usage=u},onModel:m=>{usedModel=m}});
@@ -22027,7 +22072,7 @@ toolLoop=async function(c,ctx,opt){
       var forceNow=forcePending&&tools.some(function(t){return t&&t.function&&t.function.name===opt.forceTool});
       var choice=forceNow?{type:'function',function:{name:opt.forceTool}}:'auto';
       return {stream:false,model:modelOf(c),tools:tools,tool_choice:choice,
-      signal:opt.signal,temp:opt.temp,maxtok:mt,
+      signal:opt.signal,temp:opt.temp,maxtok:mt,reasoningEffort:(opt.reasoningEffort||chatReasonLevel(c)),
       onReasoning:function(r){reasoning+=r},onUsage:function(u){usage=u},
       onModel:function(m){if(typeof opt.onModel==='function')try{opt.onModel(m)}catch(e){}}}
     };
@@ -23319,7 +23364,7 @@ function injectFontSelect(){
     if(sel)sel.onchange=function(){P6.setFont(this.value)};
   }
 }
-/* 设置页注入：当前角色的思考强度。 */
+/* 设置页注入：当前角色的回复力度（不是 DeepSeek 思考强度）。 */
 function injectThinkSelect(){
   /* 【改】原来挂在「字号」输入框下面；字号搬到「主题」应用后这里就没有它了，
      改成挂在「接口」卡的「最长回复」后面，位置一样顺手。 */
@@ -23328,7 +23373,7 @@ function injectThinkSelect(){
     var c=safeV(function(){return curChar()},null);
     var cur=(c&&c.think!=null)?c.think:1;
     var w2=document.createElement('div');
-    w2.innerHTML='<label class="f">思考强度'+(c?('（当前角色：'+esc(c.name)+'）'):'')+'</label>'+
+    w2.innerHTML='<label class="f">回复力度'+(c?('（当前角色：'+esc(c.name)+'）'):'')+'</label>'+
       '<select id="c_think">'+THINK_LEVELS.map(function(l){
         return '<option value="'+l.v+'"'+(cur===l.v?' selected':'')+'>'+esc(l.label)+'</option>';
       }).join('')+'</select>'+
@@ -23341,7 +23386,7 @@ function injectThinkSelect(){
       var cc=safeV(function(){return curChar()},null);
       if(!cc)return say('先去「角色」里选一个角色');
       cc.think=v;save(LS.chars,chars);scheduleBackup();
-      say('思考强度：'+THINK_LEVELS[v].label);
+      say('回复力度：'+THINK_LEVELS[v].label);
     };
   }
 }
